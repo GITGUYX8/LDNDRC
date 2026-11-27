@@ -8,7 +8,9 @@
 > **§3 is the suggested order** with sizes. Mermaid renders on GitHub/GitLab;
 > a plain-text fallback follows each diagram.
 >
-> **Last updated:** 2026-10-13 · `main@299702f` (R1/R2/R3/R4/R6 shipped, CP01–CP39).
+> **Last updated:** 2026-11-28 · `main@758cfdf` + this refresh
+> (R1–R6 shipped; login fix, full-disk memory, onboarding portal and
+> captive-portal rig all live; CP01–CP44).
 
 ## 1. The Map
 
@@ -26,25 +28,30 @@ flowchart LR
     PROOF["Proof<br/>(tests + live + glass wall)"]:::done
     WELCOME["Welcoming<br/>(ask/approve/ticket)"]:::done
     REAL["Real organizer<br/>(CP20 hari live)"]:::done
-    SAFE["Safe + memory<br/>(R3 + R2 live)"]:::done
+    SAFE["Safe + memory<br/>(R3 + R2, then R2-final)"]:::done
     SITE["Website<br/>(R4 Login..Admin live)"]:::done
     WORLD["Real world<br/>(R6 10.8GB live)"]:::done
     ONE["One line<br/>(CP39 merge)"]:::done
-    YOU["YOU ARE HERE<br/>Oct 2026 main"]:::next
+    FIX["Login fix + full memory<br/>(CP40 + CP42 live)"]:::done
+    PORTAL["Onboarding portal<br/>(CP41/43 live + counter)"]:::done
+    YOU["YOU ARE HERE<br/>Nov 2026 main"]:::next
 
-    FIX["Login fix + full memory<br/>+ pretty viewer"]:::next
-    R5["Two-laptop join<br/>(R5)"]:::next
+    GPU["GPU sharing<br/>(RTX 4050 present;<br/>toolkit + plugin missing)"]:::next
+    SIM["Second-laptop join<br/>simulated on one laptop"]:::next
+    VIEW["Pretty 3D viewer<br/>(sim frame today)"]:::next
     STURDY["Sturdy: encryption,<br/>limits, dashboards (R7)<br/>+ Windows + docs"]:::later
 
-    START --> BOX --> DOOR --> PROOF --> WELCOME --> REAL --> SAFE --> SITE --> WORLD --> ONE --> YOU --> FIX --> R5 --> STURDY
+    START --> BOX --> DOOR --> PROOF --> WELCOME --> REAL --> SAFE --> SITE --> WORLD --> ONE --> FIX --> PORTAL --> YOU
+    YOU --> GPU --> SIM --> VIEW --> STURDY
 ```
 
 ```text
 ASCII fallback:
 
 idea → one-box-per-student → doors → proof → welcoming → real organizer
-  → safe+memory → website → real world → one line => YOU ARE HERE
-  => login fix + full memory + viewer => two-laptop join => sturdy + Windows + docs.
+  → safe+memory → website → real world → one line → login fix + full memory
+  → onboarding portal => YOU ARE HERE
+  => GPU sharing => simulated second-laptop join => pretty viewer => sturdy.
 ```
 
 ### 1b. System (what works vs what is missing — same brackets as the journey doc)
@@ -57,31 +64,33 @@ flowchart TB
     Browser(["Your browser + website<br/>(Login/Launch/Workspace/Admin)<br/>✅ Live"]):::done
     Door["Front door Traefik (:80/:443)<br/>(reads the address, forwards)<br/>✅ Live"]:::done
     Desk["Reception desk (Go)<br/>(login + boxes + guard)<br/>✅ Live"]:::done
-    Notebook["Notebook sessions.json<br/>(remembers boxes, small restarts safe)<br/>✅ Live"]:::done
-    Disk["Full memory on disk<br/>(big redeploys safe)<br/>🔴 R2-final"]:::missing
+    Notebook["Notebook sessions.json<br/>(remembers boxes)<br/>✅ Live"]:::done
+    Disk["Full memory on a PVC<br/>(pod redeploys + reboots safe)<br/>✅ Live CP42"]:::done
+    Portal["Onboarding portal<br/>(/portal + download counter)<br/>✅ Live CP41/43"]:::done
     Org["Organizer hari :6443<br/>(decides what runs where)<br/>✅ Live"]:::done
     World["Robot world 10.8GB<br/>(editor 200 + desktop 200 + sim data)<br/>✅ Live"]:::done
     Viewer["Pretty 3D viewer<br/>(🔴 next, data frame today)"]:::missing
-    LoginFix["Login small fix<br/>(🔴 next)"]:::missing
-    Join["Second laptop installs<br/>(🔴 needs two laptops)"]:::missing
+    GPU["GPU sharing<br/>(🔴 next: no toolkit/device plugin)"]:::missing
+    Join["Second laptop installs<br/>(🔴 simulate on this laptop first)"]:::missing
     Glass["Glass wall Headlamp<br/>✅ Live"]:::done
 
     Browser --> Door --> Desk
     Desk --> Notebook
-    Desk -.-> Disk
+    Desk --> Disk
+    Desk --> Portal
     Desk --> Org --> World
     World -.-> Viewer
+    World -.-> GPU
     Browser --> Glass
     Desk -.-> Join
-    Desk -.-> LoginFix
 ```
 
 ```text
 ASCII fallback:
 
-browser --> front door --> desk --> notebook (small restarts safe).
+browser --> front door --> desk --> notebook + PVC memory + portal (all live).
 desk --> organizer --> robot world (editor + desktop + sim data live).
-Left: full disk memory, pretty viewer, login fix, second-laptop install.
+Left: GPU sharing, simulated second-laptop join, pretty viewer.
 Glass wall (Headlamp) live. Old paths removed (R1 done).
 ```
 
@@ -97,71 +106,66 @@ Glass wall (Headlamp) live. Old paths removed (R1 done).
 
 Long ago the website used shared hallways (`/code`, `/sim`, `/stream`) into one shared room. We replaced them with named doors (`editor.`, `desktop.`, `gazebo.`) into private boxes and demolished the old hallways. Proof: only the desk's front door exists today; old `/code` answers `404` (not found, correct).
 
-### R2 — Memory (shipped small, full version left)
+### R2 — Memory (**done**, shipped CP21, completed CP42)
 
-**What it is:** the desk's notebook. Every time a box is created or stopped, the desk writes it in `sessions.json` (a small file). On restart it re-reads: box still running → keep (adopt); box gone → mark `stopped` (never pretend it still runs).
+**What it is:** the desk's notebook. Every time a box is created or stopped, the desk writes it in `sessions.json`. On restart it re-reads: box still running → keep (adopt); box gone → mark `stopped` (never pretend it still runs).
 
-**Shipped (CP21):** small restarts lose nothing — proven by killing the container and seeing the same box ID come back, ready on first visit, editor OK first try.
+**Now complete:** the notebook and laptop approvals live on a **PVC** (`ldndrc-control-panel-data`, 1Gi, `local-path`), so **pod redeploys lose nothing**. Proven twice: deleting the panel pod mid-session (boot log `reconcile: 1 adopted`, session still listed) and a **full laptop reboot** (same adopt line, session restored). Rollouts use `maxSurge: 0 / maxUnavailable: 1` (delete-old-first, because the hostNetwork desk fits only one on `:8082`).
 
-**Left (R2-final):** big redeploys (whole copy replaced) still lose track because the notebook lives on a temporary shelf (emptyDir: wiped when the whole copy is replaced). Move notebook + laptop-approvals to a real disk (PVC: a disk Kubernetes keeps, or a small database), and let desk updates replace the old copy gracefully (`maxUnavailable: 1`: always keep one desk answering). Done looks like: replace the whole desk, zero lost boxes.
+Known cost: swapping the old emptyDir away dropped the rehearsal `nodes.json`; laptops re-join via the TUI.
 
-Size: half a day (disk) to days (database).
+### R3 — Click safety (**done**, incl. login fix CP40)
 
-### R3 — Click safety (shipped, one small fix left)
+**What it is:** proof each change-click came from our own website. Login hands the website a secret stamp (CSRF token). Every create/stop/approve must show it or get `403`. Reads need no stamp.
 
-**What it is:** proof each change-click came from our own website. Login hands the website a secret stamp (CSRF token: HMAC stamp = a fingerprint made with our secret key). Every create/stop/approve must show it or get `403` (blocked). Reads (looking at pages) need no stamp. The ask-to-join door stays open by design (strangers must knock) but is speed-limited.
+**Now complete:** the login door no longer demands a stamp it hasn't issued yet — stale-cookie re-login returns `200` (was `403` lockout). Live matrix: stale-cookie login 200; cookie POST without header 403; no-cookie Bearer request 202; valid cookie + wrong header 403.
 
-**Shipped (CP21):** stamps checked live — no stamp → blocked, wrong stamp → blocked, correct stamp → through; editor still loads.
+### R4 — Student website (**done**, pretty viewer left)
 
-**Left (the arrival from the CP39 merge):** the login door itself wrongly demands a stamp, so a returning visitor with an old cookie gets blocked (`403`) instead of logged in. Fix: skip the stamp check on `/api/auth/login` + test + rebuild + delete-old-first rollout (delete the old desk copy first — door `:8082` fits only one) + live proof. Tidy the stale "Selkies deferred" comment in the same change.
+**What it is:** the classroom site, built into the desk program (`embed.FS`). Pages: Login → Launch (stepper polls every 2s, Cancel = delete) → Workspace (Code / Sim / Split, both frames stay loaded) → Desktop (full-screen) → Admin (teacher cards).
 
-Size: less than half a day.
+**Left (viewer slice):** the Sim frame shows raw data today (bridge answers `404-with-data`: pipe alive, no pretty page). Put the `sim-web-app/` 3D viewer (gzweb: Three.js WebGL) into the page; smoke-test the `world`/`house` robots. Size: half a day.
 
-### R4 — Student website (done, pretty viewer left)
+### R5 — Welcoming laptops (**ask/approve/ticket/portal live**, install proof left)
 
-**What it is:** the classroom site, built into the desk program (served from inside the Go file via `embed.FS`: the website files travel inside the desk binary; `web/dist/` build output is re-created, never committed). Pages: Login (enter) → Launch (big button + waiting stepper that asks "ready yet?" every 2 seconds, Cancel = delete) → Workspace (Code / Sim / Split side-by-side, both frames stay loaded so no reconnects, divider remembers its spot) → Desktop (full-screen button) → Admin (teacher cards).
+**What it is:** zero-fuss joining. New laptop runs the pocket tool (`ldndrc-join`): it measures muscles (CPU/RAM/GPU/disk — 25GB free required), finds the organizer (mDNS shout, or typed `MASTER_IP`), asks to join, waits for approval, gets a 15-minute ticket, installs the agent (needs sudo, never silent). A **pre-approval onboarding portal** (`/portal`, CP41/43) serves the enrollment scripts and counts real downloads (requests vs served, unique devices) — proven live on a real laptop, and the captive-portal AP rig is promoted to `tools/captive-portal`.
 
-**Shipped (CP22–CP26):** all pages live on the real organizer — login gives token + stamp + wristband cookie; Launch goes waiting → ready (~3rd check); editor and desktop pictures load; Admin shows people/session/laptop cards and approve/deny works on real rows.
+**Left:** a real second-machine install proof. **Blocker replaced by simulation:** run a k3s agent inside a privileged Docker container on this laptop — it gets its own filesystem, containerd and node identity, runs the real join flow (typed `MASTER_IP` because NAT hides mDNS), gets approved, joins as `role=host`, and runs a session pod. Design + resource math: `docs/simulation-second-laptop.md`. Then encore with two physical laptops, the deny path, and avahi-browse from a guest.
 
-**Left (viewer slice):** the Sim frame shows raw data today (bridge answers `404-with-data`: pipe alive, no pretty page). Put the `sim-web-app/` 3D viewer (gzweb: Three.js WebGL = 3D pictures drawn by the browser) into the page; smoke-test the `world`/`house` robots. Optional later: a see-everyone Admin feed, teacher-only glass-wall lock.
+### R6 — Real robot world (**done**, GPU + share-faster follow-ups left)
 
-Size: half a day (viewer); the rest is done.
+**What it is:** the sealed-box picture. Base (8.25GB: Ubuntu + ROS 2 Jazzy + Gazebo Harmonic + TurtleBot3) → world (code-server + sim bridge + Selkies 2.0) → pre-packed Fuel models (`Ground Plane`, `Sun`) → frozen tags (`:jazzy-harmonic-<sha>`, never `:latest`).
 
-### R5 — Welcoming laptops (ask/approve live, full install needs two laptops)
+**Shipped (CP27–CP38):** boots as student 1000, editor OK, desktop OK, sim pipe alive, TurtleBot3 `empty` at full speed on CPU, zero Fuel errors.
 
-**What it is:** zero-fuss joining. New laptop runs the pocket tool (`ldndrc-join`: small program, friendly text screens built with Bubble Tea): it measures muscles (CPU/RAM/GPU/disk — 25GB free required because the world picture is 10.8GB + first disk 5GB + room to breathe), finds the organizer (Wi-Fi shout = mDNS, or typed address `MASTER_IP` which is never guessed), asks to join (register: fingerprint + name), waits (poll: "approved yet?" every 5s), gets a 15-minute ticket once, installs the agent software (needs sudo password, never silent).
+**Left — GPU sharing (now the main track):** this laptop **has an NVIDIA RTX 4050 Max-Q with a working driver (`nvidia-smi`, CUDA 13.4)**, but the cluster has **no NVIDIA Container Toolkit and no device plugin**, so `SESSION_GPU_LIMIT=1` cannot schedule yet. Done looks like: toolkit installed for k3s containerd → device plugin advertises `nvidia.com/gpu` → a session with `SESSION_GPU_LIMIT=1` runs and reports the GPU inside the pod. Size: ~1 day, mostly install + manifest + proof.
 
-**Shipped:** ask/approve/ticket/lookup pages live (also as Admin cards); Wi-Fi shout live on the organizer; pocket tool builds for 3 systems; register→approve→ticket proven over real Wi-Fi and on the real organizer; disk math documented; rehearsal fixes merged (`4eeffea`).
-
-**Left:** the paired run with two physical laptops: `acceptance-second-laptop.sh` end to end (register → approve → ticket → real agent install → organizer marks it joined → a box actually runs on the new laptop), the "no" path (deny), and hearing the Wi-Fi shout from the guest (`avahi-browse`). Old bash script stays until the pocket tool proves itself on real hardware.
-
-Size: days; blocked on a second physical machine.
-
-### R6 — Real robot world (done, share-faster follow-ups left)
-
-**What it is:** the sealed-box picture. Base (8.25GB: Ubuntu + robot brain Jazzy + physics Harmonic + TurtleBot3) → world (code editor + 3D data pipe + desktop, `WITH_SELKIES` switch) → Selkies 2.0 (pure-Python screen sharing, sound off by nature) → pre-packed 3D models (Ground Plane + Sun, 64KB, so robots move with no internet) → frozen version tags (`:jazzy-harmonic-<sha>`, never `:latest`: always the exact tested picture).
-
-**Shipped (CP27–CP38):** boots as student 1000, editor OK, desktop picture OK, sim pipe alive, TurtleBot3 `empty` world at full speed on plain CPU, zero download errors live. Packing math recorded: 2.4GB to send (≈25s wired, 1–4 min Wi-Fi, +1–3 min unpack ≈ 5–10 min per new laptop once, then kept), 10.8GB pinned per laptop.
-
-**Left (parallel, optional):** a local picture shelf (registry mirror on the organizer — worth it at ~5 laptops), wake-up pre-load during join, optional slimming (~1–1.5GB candidates measured, product parts stay), GPU sharing on real NVIDIA hardware (`SESSION_GPU_LIMIT=1` + device plugin). zstd/stargz/light-picture parked with reasons.
-
-Size: done; each follow-up about half a day.
+**Left (parallel, optional):** local registry mirror (worth it at ~5 laptops), wake-up pre-load during join, optional image slimming (~1–1.5GB candidates measured). zstd/stargz parked with reasons.
 
 ### R7 + P5/P6 — Sturdy + Windows + tidy docs (the last track)
 
-Encrypted traffic (TLS: scramble so Wi-Fi snoopers can't read), per-box walls (NetworkPolicy: boxes can't snoop each other), per-student limits (quotas), watch screens (Prometheus/Grafana: graphs), log collection. Plus: prove a Windows/WSL2 laptop joins, retire `join-cluster.sh`, refresh `plan.md`. Each piece ships alone; start with encryption + limits when leaving the trusted-classroom stage.
+Encrypted traffic (TLS), per-box walls (NetworkPolicy), per-student limits (quotas), watch screens (Prometheus/Grafana), log collection. Plus: prove a Windows/WSL2 laptop joins, retire `join-cluster.sh`, refresh `plan.md`. Start with encryption + limits when leaving the trusted-classroom stage.
+
+### Operations (small, do anytime)
+
+- `sudo systemctl enable k3s` — the service is still **disabled**, so every reboot leaves the whole platform dark until someone starts it by hand (this caused a 3-week "everything down" scare).
+- **DHCP reservation** for this laptop's MAC in the router — the LAN IP has drifted `.37 → .65 → .42`; hosts entries and `K3S_JOIN_URL` chase it each time.
+- Cleanup: one `svccheck` Completed pod + six orphan session pods/PVCs not tracked by the panel (pre-R2 leftovers, ~30Gi of disks).
+- Small bug: session status can stay `provisioning` in the API while the pod is `1/1 Ready` (the UI stepper advance is what flips it).
 
 ## 3. Suggested Order
 
 | Step | Item | Why here | Size |
 |---|---|---|---|
 | 1 | ~~R1 old hallways~~ done | Gone | < 1h |
-| 2 | ~~R3 click safety~~ shipped + **login small fix** | Unblocks returning logins | < 0.5 day |
-| 3 | ~~R2 notebook~~ shipped + **full disk memory + graceful updates** | Ends lost-box incidents for good | 0.5–2 days |
-| 4 | ~~R4 website~~ done + **pretty 3D viewer** | Last website slice | 0.5 day |
-| 5 | ~~R6 real world~~ done (+ share-faster follow-ups in parallel) | Only extras left | 0.5 day each |
-| 6 | R5 two-laptop join | Needs a second physical laptop | days |
-| 7 | R7 sturdy (encryption first) | As real classes approach | ongoing |
-| 8 | P5 Windows + P6 docs sunset | Retire old script, refresh plan | days |
+| 2 | ~~R3 login fix~~ done (CP40) | Returning logins work | ✅ |
+| 3 | ~~R2 full disk memory~~ done (CP42) | Lost-box incidents ended | ✅ |
+| 4 | ~~Onboarding portal~~ done (CP41/43) | Enrollment + counter live | ✅ |
+| 5 | **GPU sharing** (toolkit + device plugin + live proof) | Unlocks the real reason hosts exist | ~1 day |
+| 6 | **Simulated second-laptop join** (`docs/simulation-second-laptop.md`) | Proves R5 without a second machine | 1–2 days |
+| 7 | Pretty 3D viewer (R4 leftover) | Last website slice | 0.5 day |
+| 8 | R6 share-faster follow-ups (registry mirror, pre-load, slimming) | Parallel, optional | 0.5 day each |
+| 9 | Two physical laptops (R5 encore) + Windows/WSL2 | Needs real hardware | days |
+| 10 | R7 sturdy (encryption first) + ops hardening | As real classes approach | ongoing |
 
-How to contribute: take the top unfinished row → read its checkpoints in `local_dev_docs/` newest-first → build → prove with the listed "done looks like" → write `checkpoint-NN-*.md` in CP style → move YOU ARE HERE. Desk updates on the organizer: delete the old copy first (hostNetwork door `:8082` fits one).
+How to contribute: take the top unfinished row → read its checkpoints in `local_dev_docs/` newest-first → build → prove with the listed "done looks like" → write `checkpoint-NN-*.md` in CP style → move YOU ARE HERE. Desk updates on the organizer: delete the old copy first (hostNetwork door `:8082` fits one; `maxSurge: 0` now enforces this).
