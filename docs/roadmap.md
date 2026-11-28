@@ -36,7 +36,7 @@ flowchart LR
     PORTAL["Onboarding portal<br/>(CP41/43 live + counter)"]:::done
     YOU["YOU ARE HERE<br/>Nov 2026 main"]:::next
 
-    GPU["GPU sharing<br/>(RTX 4050 present;<br/>toolkit + plugin missing)"]:::next
+    GPU["GPU sharing<br/>(CP45: runtime + plugin live,<br/>sessions get the RTX 4050)"]:::done
     SIM["Second-laptop join<br/>simulated on one laptop"]:::next
     VIEW["Pretty 3D viewer<br/>(sim frame today)"]:::next
     STURDY["Sturdy: encryption,<br/>limits, dashboards (R7)<br/>+ Windows + docs"]:::later
@@ -51,7 +51,7 @@ ASCII fallback:
 idea → one-box-per-student → doors → proof → welcoming → real organizer
   → safe+memory → website → real world → one line → login fix + full memory
   → onboarding portal => YOU ARE HERE
-  => GPU sharing => simulated second-laptop join => pretty viewer => sturdy.
+  => GPU sharing (done CP45) => simulated second-laptop join => pretty viewer => sturdy.
 ```
 
 ### 1b. System (what works vs what is missing — same brackets as the journey doc)
@@ -70,7 +70,7 @@ flowchart TB
     Org["Organizer hari :6443<br/>(decides what runs where)<br/>✅ Live"]:::done
     World["Robot world 10.8GB<br/>(editor 200 + desktop 200 + sim data)<br/>✅ Live"]:::done
     Viewer["Pretty 3D viewer<br/>(🔴 next, data frame today)"]:::missing
-    GPU["GPU sharing<br/>(🔴 next: no toolkit/device plugin)"]:::missing
+    GPU["GPU sharing<br/>(✅ Live CP45: sessions get the GPU)"]:::done
     Join["Second laptop installs<br/>(🔴 simulate on this laptop first)"]:::missing
     Glass["Glass wall Headlamp<br/>✅ Live"]:::done
 
@@ -90,7 +90,7 @@ ASCII fallback:
 
 browser --> front door --> desk --> notebook + PVC memory + portal (all live).
 desk --> organizer --> robot world (editor + desktop + sim data live).
-Left: GPU sharing, simulated second-laptop join, pretty viewer.
+Left: simulated second-laptop join, pretty viewer.
 Glass wall (Headlamp) live. Old paths removed (R1 done).
 ```
 
@@ -138,7 +138,7 @@ Known cost: swapping the old emptyDir away dropped the rehearsal `nodes.json`; l
 
 **Shipped (CP27–CP38):** boots as student 1000, editor OK, desktop OK, sim pipe alive, TurtleBot3 `empty` at full speed on CPU, zero Fuel errors.
 
-**Left — GPU sharing (now the main track):** this laptop **has an NVIDIA RTX 4050 Max-Q with a working driver (`nvidia-smi`, CUDA 13.4)**, but the cluster has **no NVIDIA Container Toolkit and no device plugin**, so `SESSION_GPU_LIMIT=1` cannot schedule yet. Done looks like: toolkit installed for k3s containerd → device plugin advertises `nvidia.com/gpu` → a session with `SESSION_GPU_LIMIT=1` runs and reports the GPU inside the pod. Size: ~1 day, mostly install + manifest + proof.
+**Done — GPU sharing (CP45):** the laptop's **RTX 4050 Max-Q** is now shared by every session. k3s containerd 2.x uses the NVIDIA runtime as its default (drop-in `config-v3.toml.d/99-nvidia.toml`), the device plugin advertises `nvidia.com/gpu: 1`, and `SESSION_GPU_LIMIT=1` makes each session request the GPU. Proven inside a panel-launched session: `nvidia-smi` reports *NVIDIA GeForce RTX 4050 Laptop GPU, 615.78.08, 6141 MiB*. Gotcha recorded: containerd 1.x-style `io.containerd.grpc.v1.cri` sections are silently ignored on containerd 2.x.
 
 **Left (parallel, optional):** local registry mirror (worth it at ~5 laptops), wake-up pre-load during join, optional image slimming (~1–1.5GB candidates measured). zstd/stargz parked with reasons.
 
@@ -161,7 +161,7 @@ Encrypted traffic (TLS), per-box walls (NetworkPolicy), per-student limits (quot
 | 2 | ~~R3 login fix~~ done (CP40) | Returning logins work | ✅ |
 | 3 | ~~R2 full disk memory~~ done (CP42) | Lost-box incidents ended | ✅ |
 | 4 | ~~Onboarding portal~~ done (CP41/43) | Enrollment + counter live | ✅ |
-| 5 | **GPU sharing** (toolkit + device plugin + live proof) | Unlocks the real reason hosts exist | ~1 day |
+| 5 | ~~GPU sharing~~ done (CP45) | Sessions get the RTX 4050 | ✅ |
 | 6 | **Simulated second-laptop join** (`docs/simulation-second-laptop.md`) | Proves R5 without a second machine | 1–2 days |
 | 7 | Pretty 3D viewer (R4 leftover) | Last website slice | 0.5 day |
 | 8 | R6 share-faster follow-ups (registry mirror, pre-load, slimming) | Parallel, optional | 0.5 day each |
