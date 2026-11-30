@@ -28,6 +28,11 @@ spec:
       labels:
         name: nvidia-device-plugin-ds
     spec:
+      # Only nodes explicitly configured with the NVIDIA runtime should run
+      # this plugin. A simulated/CPU-only guest must not report noisy
+      # "Incompatible strategy" / "No devices found" restarts.
+      nodeSelector:
+        ldndrc/gpu: "true"
       tolerations:
         - key: nvidia.com/gpu
           operator: Exists

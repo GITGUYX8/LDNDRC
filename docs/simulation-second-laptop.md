@@ -1,6 +1,7 @@
 # Simulated Second Laptop — joining the cluster from inside the master
 
-> **Status:** proposed (design + resource math). Not built yet.
+> **Status:** simulated join live (CP46); GPU passthrough and guest ingress
+> remain intentionally out of scope for this CPU-only rehearsal.
 > **Why:** R5's "install proof" is blocked on a second physical machine.
 > This design fakes that machine on this same laptop, using Docker, so the
 > whole join flow can be rehearsed end-to-end — scripts, TUI, approval,
