@@ -10,7 +10,8 @@ import {
   type Overview,
   type Session,
 } from "../api";
-import { GraphConstellation, GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
+import { GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
+import { AsciiGlitch, BUST_ASCII } from "../components/AsciiGlitch";
 import statueUrl from "../assets/statue.jpg";
 import { Stepper, stepsFor } from "../components/Stepper";
 import { useElapsed } from "../hooks";
@@ -59,6 +60,7 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const gpu = useWebGL();
 
   useEffect(() => {
@@ -196,11 +198,18 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
           )}
         </div>
 
-        <figure className="record__statue" aria-hidden="true">
+        <figure
+          className="record__statue"
+          aria-hidden="true"
+          onMouseEnter={() => setInspecting(true)}
+          onMouseLeave={() => setInspecting(false)}
+        >
           <img className="record__statue-img" src={statueUrl} alt="" />
-          <div className="record__statue-overlay">
-            <GraphConstellation live={active?.status === "ready"} />
-          </div>
+          <AsciiGlitch
+            art={BUST_ASCII}
+            label={`${overview?.username ?? "guest"} · ${active?.id ?? "no session"} · ${role}`}
+            active={inspecting}
+          />
           <figcaption className="record__statue-cap mono">specimen · {role}</figcaption>
         </figure>
       </div>
