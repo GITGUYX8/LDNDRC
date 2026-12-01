@@ -179,7 +179,7 @@ export function WorkspacePage() {
               aria-label="Code"
               style={
                 view === "split"
-                  ? { width: `${Math.round(ratio * 100)}%` }
+                  ? { flex: `0 0 calc(${Math.round(ratio * 100)}% - 6px)` }
                   : undefined
               }
               hidden={false}
@@ -225,7 +225,7 @@ export function WorkspacePage() {
             data-visible={view === "sim" || view === "split"}
             style={
               view === "split"
-                ? { width: `${Math.round((1 - ratio) * 100)}%` }
+                ? { flex: `0 0 calc(${Math.round((1 - ratio) * 100)}% - 6px)` }
                 : undefined
             }
           >
