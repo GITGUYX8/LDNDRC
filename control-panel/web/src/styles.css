@@ -898,8 +898,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   margin: 0;
   min-height: 340px;
   overflow: hidden;
-  pointer-events: auto;
-  cursor: crosshair;
+  pointer-events: none;
 }
 .record__statue-img {
   position: absolute;
@@ -914,39 +913,6 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   animation: drift 80s var(--ease-quad) infinite alternate;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 9%);
   mask-image: linear-gradient(to right, transparent 0, #000 9%);
-}
-.record__ascii {
-  position: absolute;
-  left: 5%;
-  bottom: 5%;
-  z-index: 2;
-  max-width: 88%;
-  padding: 0.45rem 0.55rem 0.4rem;
-  background: color-mix(in srgb, #000 68%, transparent);
-  border: 1px solid var(--line-soft);
-  pointer-events: none;
-  animation: ascii-in var(--swap) var(--ease-out) both;
-}
-.record__ascii-art {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: clamp(8px, 0.7vw, 10px);
-  line-height: 1.02;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-  white-space: pre;
-}
-.record__ascii-label {
-  margin: 0.45rem 0 0;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.16em;
-  color: var(--accent);
-  white-space: nowrap;
-}
-@keyframes ascii-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 .record__statue-cap {
   position: absolute;

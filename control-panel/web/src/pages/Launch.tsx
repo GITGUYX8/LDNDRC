@@ -11,7 +11,7 @@ import {
   type Session,
 } from "../api";
 import { GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
-import { AsciiGlitch, BUST_ASCII } from "../components/AsciiGlitch";
+import { GlitchText } from "../components/GlitchText";
 import statueUrl from "../assets/statue.jpg";
 import { Stepper, stepsFor } from "../components/Stepper";
 import { useElapsed } from "../hooks";
@@ -60,7 +60,6 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [inspecting, setInspecting] = useState(false);
   const gpu = useWebGL();
 
   useEffect(() => {
@@ -149,10 +148,16 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
       <div className="record__hero">
         <div className="record__intro">
           <p className="record__kicker mono">
-            <GlyphOne size={14} /> student record
+            <GlyphOne size={14} /> <GlitchText text="student record" />
           </p>
           <header className="record__head">
-            <h1 className="record__name">{overview?.username ?? "…"}</h1>
+            <h1 className="record__name">
+              <GlitchText
+                text={overview?.username ?? "…"}
+                idle
+                runes="#%*+=-:.~_"
+              />
+            </h1>
             <div className="record__watermark mono" aria-hidden="true">
               {(active?.id ?? overview?.username ?? "").slice(0, 12)}
             </div>
@@ -198,18 +203,8 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
           )}
         </div>
 
-        <figure
-          className="record__statue"
-          aria-hidden="true"
-          onMouseEnter={() => setInspecting(true)}
-          onMouseLeave={() => setInspecting(false)}
-        >
+        <figure className="record__statue" aria-hidden="true">
           <img className="record__statue-img" src={statueUrl} alt="" />
-          <AsciiGlitch
-            art={BUST_ASCII}
-            label={`${overview?.username ?? "guest"} · ${active?.id ?? "no session"} · ${role}`}
-            active={inspecting}
-          />
           <figcaption className="record__statue-cap mono">specimen · {role}</figcaption>
         </figure>
       </div>
@@ -217,7 +212,7 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
       <section className="record__archive" aria-label="Previous sessions">
         <div className="record__archive-head">
           <h2 className="record__section mono">
-            <GlyphTwo size={16} /> archive
+            <GlyphTwo size={16} /> <GlitchText text="archive" />
           </h2>
           {archived.length > 3 && (
             <button
