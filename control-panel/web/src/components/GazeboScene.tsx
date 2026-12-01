@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toolUrl } from "../gateway";
 
+const SIM_COMMAND = "turtlebot3-sim";
+
 type SceneManager = {
   destroy?: () => void;
   disconnect?: () => void;
@@ -37,6 +39,17 @@ export function GazeboScene({ active }: { active: boolean }) {
   const managerRef = useRef<SceneManager | null>(null);
   const [state, setState] = useState<ViewerState>("idle");
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  function copyCommand() {
+    navigator.clipboard
+      ?.writeText(SIM_COMMAND)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      })
+      .catch(() => setCopied(false));
+  }
 
   // Once the Sim pane has been shown, keep watching for a world for the
   // lifetime of the page. The pane only ever hides via CSS (data-visible), so
@@ -218,8 +231,21 @@ export function GazeboScene({ active }: { active: boolean }) {
       )}
       {state === "waiting" && (
         <div className="gazebo-scene__message">
-          <span>Waiting for Gazebo…</span>
-          <small>Start <code>turtlebot3-sim</code> in the Code terminal.</small>
+          <span className="pane-tag">02 // sim · standby</span>
+          <strong>Sim connects automatically</strong>
+          <span>Start the robot in the Code terminal with:</span>
+          <div className="bootcard" role="group" aria-label="Command to start the simulation">
+            <code>{SIM_COMMAND}</code>
+            <button
+              type="button"
+              className="bootcard__copy"
+              aria-pressed={copied}
+              onClick={copyCommand}
+            >
+              {copied ? "copied" : "copy"}
+            </button>
+          </div>
+          <small>Worlds: <code>world</code> (default) · <code>empty</code> · <code>house</code></small>
         </div>
       )}
       {state === "connecting" && (

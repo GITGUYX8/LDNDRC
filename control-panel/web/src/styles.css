@@ -19,6 +19,15 @@
   --font-display: "Fraunces Variable", Fraunces, ui-serif, Georgia, serif;
   --font-ui: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
   --font-mono: "Space Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Ryoku motion language: snap for hover color/border, move for transforms,
+     swap for view fades. Same curves as the reference so the shell feels
+     like a compositor, not a website. */
+  --snap: 90ms;
+  --move: 0.17s;
+  --swap: 0.21s;
+  --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 * { box-sizing: border-box; }
@@ -70,9 +79,14 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   text-decoration: none;
   cursor: pointer;
   font: inherit;
-  transition: background 150ms ease-out, border-color 150ms ease-out;
+  transition:
+    background-color var(--snap) var(--ease-quad),
+    border-color var(--snap) var(--ease-quad),
+    color var(--snap) var(--ease-quad),
+    transform var(--move) var(--ease-out);
 }
 .btn:hover { border-color: var(--accent); }
+.btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.6; cursor: wait; }
 .btn--primary {
   background: var(--accent);
@@ -200,7 +214,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   color: var(--muted);
   text-decoration: none;
 }
-.views__btn--active, .views__btn[aria-current="page"] { background: var(--accent-soft); color: var(--ink); }
+.views__btn--active, .views__btn[aria-current="page"].views__btn--active { background: var(--accent-soft); color: var(--ink); }
 .status { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; }
 .status__dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--warn); }
 .status--ok .status__dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
@@ -328,6 +342,19 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 
 @media (max-width: 850px) { .topbar__nav { display: none; } }
 
+/* Riced shell: the top bar must never push the stage off-screen. Hide
+   secondary signals progressively instead of overflowing. */
+@media (max-width: 1400px) { .status__timer { display: none; } }
+@media (max-width: 1240px) {
+  .topbar { padding: 0 0.5rem; }
+  .topbar__left, .topbar__right { gap: 0.35rem; }
+  /* Primary nav duplicates the rail links; collapse it first. */
+  .topbar__nav { display: none; }
+}
+@media (max-width: 1140px) {
+  .desktop-link span.desktop-link__label { display: none; }
+}
+
 @media (max-width: 1024px) {
   .shell__body { display: none; }
   .viewtabs { display: flex; gap: 0.5rem; padding: 1rem; }
@@ -418,3 +445,238 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   font: inherit;
   min-width: 200px;
 }
+
+/* ======================================================================
+   Riced shell (Ryoku-inspired): numbered workspaces, pane tags, boot
+   card, boot-log stepper, greeter parallax, notification toasts.
+   ====================================================================== */
+
+/* --- Numbered workspaces (top bar), like compositor workspaces --- */
+.views__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 2px;
+  color: var(--muted);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition:
+    background-color var(--snap) var(--ease-quad),
+    color var(--snap) var(--ease-quad),
+    border-color var(--snap) var(--ease-quad);
+}
+.views__btn:hover { color: var(--ink); }
+.views__num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15em;
+  height: 1.15em;
+  border: 1px solid var(--line-soft);
+  color: var(--muted);
+}
+.views__btn--active,
+.views__btn[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-color: var(--accent);
+}
+.views__btn--active .views__num {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #000;
+}
+
+/* --- Pane tags: floating mono captions over each tool --- */
+.stage__pane { position: relative; }
+.pane-tag {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.7rem;
+  z-index: 3;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  background: color-mix(in srgb, #000 72%, transparent);
+  border: 1px solid var(--line-soft);
+  padding: 0.25rem 0.55rem;
+  pointer-events: none;
+  text-transform: uppercase;
+}
+.stage__pane[data-visible="false"] .pane-tag { display: none; }
+
+/* --- Stage: faint grid so the black canvas reads as a riced desktop --- */
+.stage {
+  background-image:
+    linear-gradient(var(--line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+  background-size: 44px 44px;
+  background-position: center;
+}
+.stage__pane[data-visible="true"] { background: var(--bg); }
+
+/* --- Sim boot card: the "what do I do now" answer --- */
+.bootcard {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin: 0.4rem auto 0;
+  width: min(560px, 100%);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, #000 72%, transparent);
+  text-align: left;
+}
+.bootcard code {
+  flex: 1;
+  padding: 0.55rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+}
+.bootcard__copy {
+  flex: none;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0 0.8rem;
+  cursor: pointer;
+  transition: color var(--snap) var(--ease-quad), background-color var(--snap) var(--ease-quad);
+}
+.bootcard__copy:hover { color: var(--accent); }
+.bootcard__copy[aria-pressed="true"] { color: var(--accent); }
+
+/* --- Stepper as terminal boot log --- */
+.stepper {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  gap: 0.55rem;
+}
+.step { transition: color var(--snap) var(--ease-quad); }
+.step__dot {
+  border-radius: 2px;
+  width: 1.5rem;
+  font-size: 0.8rem;
+  transition:
+    border-color var(--snap) var(--ease-quad),
+    color var(--snap) var(--ease-quad);
+}
+.step--active .step__label { color: var(--ink); }
+.step--active { color: var(--ink); }
+.step--active::after {
+  content: "▸";
+  margin-left: 0.35rem;
+  color: var(--accent);
+  animation: pulse 1.2s var(--ease-quad) infinite;
+}
+.step--done::after { content: "✓"; margin-left: 0.35rem; color: var(--ok); }
+
+/* --- Greeter parallax (login) --- */
+.login {
+  position: relative;
+  overflow: hidden;
+}
+.login::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 70% 46% at 50% 0%, rgba(206, 94, 50, 0.1), transparent 70%),
+    linear-gradient(var(--line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+  background-size: 100% 100%, 56px 56px, 56px 56px;
+  animation: drift 70s var(--ease-quad) infinite alternate;
+}
+.login__card { position: relative; }
+@keyframes drift {
+  0% { transform: translateY(-9px) scale(1.04); }
+  100% { transform: translateY(9px) scale(1.04); }
+}
+
+/* --- Notifications (mako/dunst style): hairline + orange rule --- */
+.toast {
+  position: relative;
+  background: color-mix(in srgb, #0a0a0a 92%, transparent);
+  border-left: 2px solid var(--accent);
+  transition:
+    opacity var(--swap) var(--ease-out),
+    transform var(--swap) var(--ease-out);
+}
+.toast--info { border-left-color: var(--line); }
+
+/* --- View switch fade (compositor swap feel) --- */
+.stage__pane[data-visible="true"] {
+  animation: pane-in var(--swap) var(--ease-out);
+}
+@keyframes pane-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- Rail: tighter riced icons --- */
+.rail__btn {
+  border-radius: 2px;
+  transition:
+    background-color var(--snap) var(--ease-quad),
+    color var(--snap) var(--ease-quad),
+    border-color var(--snap) var(--ease-quad);
+}
+
+/* --- Chips square, matching the rest --- */
+.chip {
+  border-radius: 2px;
+  transition:
+    border-color var(--snap) var(--ease-quad),
+    background-color var(--snap) var(--ease-quad),
+    color var(--snap) var(--ease-quad);
+}
+
+/* --- Cheat sheet (student survival kit) --- */
+.cheatsheet {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 5rem;
+}
+.cheatsheet__kicker {
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 0.4rem;
+}
+.cheatsheet h1 {
+  font-size: 2.4rem;
+  margin: 0 0 0.4rem;
+}
+.cheatsheet__head { margin-bottom: 2.5rem; }
+.cheatsheet__group { margin: 2.5rem 0; }
+.cheatsheet__group h2 {
+  font-size: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.cheatsheet__kanji {
+  font-size: 1.05rem;
+  color: var(--accent);
+  border: 1px solid var(--line-soft);
+  padding: 0.15rem 0.45rem;
+}
+.cheatsheet__cmds { display: grid; gap: 0.45rem; }
+.cheatsheet .bootcard { width: 100%; margin: 0; }
+.cheatsheet .card h3 { font-size: 1.05rem; }

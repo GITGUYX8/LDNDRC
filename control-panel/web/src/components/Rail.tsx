@@ -50,6 +50,14 @@ export function Rail({
       >
         <span aria-hidden="true">▦</span>
       </a>
+      <Link
+        to="/cheatsheet"
+        className="rail__btn"
+        title="Cheat sheet: day-one ROS 2 commands"
+        aria-label="Cheat sheet"
+      >
+        <span aria-hidden="true">✦</span>
+      </Link>
       <button
         type="button"
         className={`rail__btn${dropped ? " rail__btn--alert" : ""}`}

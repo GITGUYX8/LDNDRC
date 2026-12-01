@@ -4,6 +4,12 @@ import { useElapsed } from "../hooks";
 import type { Session } from "../api";
 import type { View } from "../hooks";
 
+const VIEWS: { view: View; num: string; label: string; title: string }[] = [
+  { view: "code", num: "1", label: "Code", title: "Workspace 1: code-server" },
+  { view: "sim", num: "2", label: "Sim", title: "Workspace 2: Gazebo sim" },
+  { view: "split", num: "3", label: "Split", title: "Workspace 3: code and sim side by side" },
+];
+
 export function TopBar({
   session,
   view,
@@ -24,33 +30,23 @@ export function TopBar({
         </span>
         <nav className="topbar__nav" aria-label="Primary navigation">
           <NavLink to="/launch">Workspace</NavLink>
+          <NavLink to="/cheatsheet">Cheat&nbsp;sheet</NavLink>
           <NavLink to="/admin">Admin</NavLink>
         </nav>
         <nav className="views" aria-label="Workspace view">
-          <NavLink
-            className={({ isActive }) =>
-              `views__btn${isActive && view === "code" ? " views__btn--active" : ""}`
-            }
-            to="/app?view=code"
-          >
-            Code
-          </NavLink>
-          <NavLink
-            className={({ isActive }) =>
-              `views__btn${isActive && view === "sim" ? " views__btn--active" : ""}`
-            }
-            to="/app?view=sim"
-          >
-            Sim
-          </NavLink>
-          <NavLink
-            className={({ isActive }) =>
-              `views__btn${isActive && view === "split" ? " views__btn--active" : ""}`
-            }
-            to="/app?view=split"
-          >
-            Split
-          </NavLink>
+          {VIEWS.map(({ view: v, num, label, title }) => (
+            <NavLink
+              key={v}
+              className={({ isActive }) =>
+                `views__btn${isActive && v === view ? " views__btn--active" : ""}`
+              }
+              to={`/app?view=${v}`}
+              title={title}
+            >
+              <span className="views__num" aria-hidden="true">{num}</span>
+              <span>{label}</span>
+            </NavLink>
+          ))}
         </nav>
       </div>
       <div className="topbar__right">
@@ -65,13 +61,14 @@ export function TopBar({
           )}
         </span>
         <a
-          className="btn btn--ghost"
+          className="btn btn--ghost desktop-link"
           href="/desktop"
           target="_blank"
           rel="noreferrer"
           title="Open full desktop stream in a new tab"
         >
-          Desktop ⧉
+          <span aria-hidden="true">▦</span>
+          <span className="desktop-link__label">Desktop</span>
         </a>
         {session && session.status !== "stopping" && (
           <button type="button" className="btn btn--danger-ghost" onClick={onStop}>

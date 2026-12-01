@@ -158,6 +158,7 @@ export function WorkspacePage() {
               hidden={false}
               data-visible={view === "code" || view === "split"}
             >
+              <span className="pane-tag" aria-hidden="true">01 // code</span>
               {codeSrc ? (
                 <iframe
                   key={`code-${reloadKey}`}
@@ -201,6 +202,7 @@ export function WorkspacePage() {
                 : undefined
             }
           >
+            <span className="pane-tag" aria-hidden="true">02 // sim</span>
             <GazeboScene active={view === "sim" || view === "split"} />
           </section>
         </div>
