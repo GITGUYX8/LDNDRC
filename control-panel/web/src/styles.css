@@ -762,3 +762,187 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 .cheatsheet__cmds { display: grid; gap: 0.45rem; }
 .cheatsheet .bootcard { width: 100%; margin: 0; }
 .cheatsheet .card h3 { font-size: 1.05rem; }
+
+/* ======================================================================
+   Student record page: specimen card. Dotted leader rows, ghost
+   watermark, node-graph constellation, archive ledger.
+   ====================================================================== */
+.record {
+  position: relative;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 3.5rem 1.25rem 5rem;
+  overflow: hidden;
+}
+.record__kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 1.6rem;
+}
+.record__head { position: relative; }
+.record__name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(3.4rem, 9vw, 6.5rem);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  margin: 0;
+}
+.record__meta { margin: 0.9rem 0 0; font-size: 0.95rem; }
+.record__watermark {
+  position: absolute;
+  right: -0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: clamp(3rem, 11vw, 7rem);
+  color: color-mix(in srgb, var(--ink) 7%, transparent);
+  letter-spacing: 0.05em;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: drift 80s var(--ease-quad) infinite alternate;
+}
+.record__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 300px);
+  gap: 2rem;
+  align-items: center;
+  margin: 2.5rem 0;
+  padding: 1.8rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.record__rows { display: grid; gap: 0.85rem; margin: 0; }
+.record__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  animation: row-in var(--swap) var(--ease-out) both;
+}
+@keyframes row-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.record__label {
+  flex: none;
+  min-width: 5.2rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.record__label::after {
+  content: "";
+  display: inline-block;
+  width: 100%;
+  border-bottom: 1px dotted var(--line);
+  transform: translateY(-3px);
+  margin-left: 0.4rem;
+}
+.record__row .record__label { width: 5.2rem; flex: 0 0 auto; }
+.record__value {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.record__graph { width: 100%; height: auto; color: var(--muted); }
+.record__node { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.record__node--hub { stroke: var(--accent); }
+.record__hub-dot { fill: var(--muted); }
+.record__graph--live .record__hub-dot {
+  fill: var(--accent);
+  animation: hub-pulse 2.2s var(--ease-quad) infinite;
+}
+@keyframes hub-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+.record__graph-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  fill: currentColor;
+}
+.record__edge {
+  stroke: color-mix(in srgb, var(--ink) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.record__edge--draw {
+  stroke-dasharray: 300;
+  stroke-dashoffset: 300;
+  animation: draw 1.1s var(--ease-out) forwards;
+}
+.record__edge--draw:nth-of-type(2) { animation-delay: 0.12s; }
+.record__edge--draw:nth-of-type(3) { animation-delay: 0.24s; }
+.record__edge--draw:nth-of-type(4) { animation-delay: 0.36s; }
+.record__edge--draw:nth-of-type(5) { animation-delay: 0.48s; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.record__section {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 2.2rem 0 0.8rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.record__big {
+  font-family: var(--font-mono);
+  font-size: 1.8rem;
+  color: var(--ink);
+}
+.record__members { word-break: break-all; }
+.record__ledger { list-style: none; margin: 0; padding: 0; }
+.record__ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.55rem 0.6rem;
+  border-left: 2px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  transition:
+    border-color var(--snap) var(--ease-quad),
+    background-color var(--snap) var(--ease-quad),
+    transform var(--move) var(--ease-out);
+  animation: row-in var(--swap) var(--ease-out) both;
+}
+.record__ledger-row:hover {
+  border-left-color: var(--accent);
+  background: var(--panel-raised);
+  transform: translateX(3px);
+}
+.record__ledger-id { min-width: 8.5rem; }
+.record__relaunch { margin-left: auto; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.record__cta { margin-top: 2.2rem; }
+
+/* Status chips reuse the signal palette: ok=green, transient=orange. */
+.chip--ready { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: var(--ok); color: var(--ok); }
+.chip--provisioning, .chip--stopping { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chip--stopped, .chip--error { background: transparent; border-color: var(--line); color: var(--muted); }
+
+/* Cheat-sheet glyphs replace the old script marks. */
+.cheatsheet__glyph {
+  color: var(--accent);
+  border: 1px solid var(--line-soft);
+  padding: 0.2rem 0.35rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+@media (max-width: 860px) {
+  .record__body { grid-template-columns: 1fr; }
+  .record__graph { max-width: 300px; margin: 0 auto; }
+}

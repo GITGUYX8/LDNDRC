@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
 
 interface CommandCard {
   title: string;
@@ -6,10 +7,10 @@ interface CommandCard {
   commands: string[];
 }
 
-const KIT: { section: string; kanji: string; cards: CommandCard[] }[] = [
+const KIT: { section: string; glyph: "one" | "two" | "ring"; cards: CommandCard[] }[] = [
   {
     section: "start the robot",
-    kanji: "動",
+    glyph: "two",
     cards: [
       {
         title: "Launch the simulation",
@@ -34,7 +35,7 @@ const KIT: { section: string; kanji: string; cards: CommandCard[] }[] = [
   },
   {
     section: "look around",
-    kanji: "見",
+    glyph: "one",
     cards: [
       {
         title: "What is the robot publishing?",
@@ -57,7 +58,7 @@ const KIT: { section: string; kanji: string; cards: CommandCard[] }[] = [
   },
   {
     section: "build your own",
-    kanji: "作",
+    glyph: "ring",
     cards: [
       {
         title: "Workspace lifecycle",
@@ -128,10 +129,12 @@ export function CheatSheetPage() {
           Code terminal, press Enter.
         </p>
       </header>
-      {KIT.map(({ section, kanji, cards }) => (
+      {KIT.map(({ section, glyph, cards }) => (
         <section key={section} className="cheatsheet__group" aria-label={section}>
           <h2>
-            <span className="cheatsheet__kanji" aria-hidden="true">{kanji}</span>
+            <span className="cheatsheet__glyph" aria-hidden="true">
+              {glyph === "one" ? <GlyphOne size={18} /> : glyph === "two" ? <GlyphTwo size={18} /> : <GlyphRing size={18} />}
+            </span>
             {section}
           </h2>
           <div className="cards">

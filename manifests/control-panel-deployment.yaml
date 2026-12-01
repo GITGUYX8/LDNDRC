@@ -49,6 +49,10 @@ spec:
                 secretKeyRef:
                   name: ldndrc-control-panel
                   key: JWT_SECRET
+            - name: NODENAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: KUBERNETES_IN_CLUSTER
               value: "true"
             - name: SESSION_NAMESPACE
@@ -69,9 +73,11 @@ spec:
               value: 5Gi
             # Host value: the nvidia runtime is containerd's default and the
             # device plugin advertises nvidia.com/gpu: 1 (CP-45), so every
-            # session gets the GPU. k3d demo clusters override this to "0".
+            # session gets the GPU. GPU-less single-node clusters (like the
+            # current hari master) must run "0" or new sessions can never
+            # schedule.
             - name: SESSION_GPU_LIMIT
-              value: "1"
+              value: "0"
             # Nodes onboarding DB (P1): on the panel PVC (R2-final), so
             # approvals survive pod redeploys.
             - name: NODES_DB

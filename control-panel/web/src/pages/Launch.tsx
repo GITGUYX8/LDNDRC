@@ -4,18 +4,229 @@ import { useNavigate } from "react-router-dom";
 import {
   createSession,
   deleteSession,
+  getOverview,
   getSession,
   listSessions,
+  type Overview,
   type Session,
 } from "../api";
+import { GraphConstellation, GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
 import { Stepper, stepsFor } from "../components/Stepper";
 import { useElapsed } from "../hooks";
 import { ToastStack, useToasts } from "../components/Toast";
+import { currentTheme, useWebGL } from "../webgl";
 
 type Phase = "loading" | "none" | "creating" | "live" | "error";
 
 function isActive(s: Session): boolean {
   return s.status !== "stopped" && s.status !== "error";
+}
+
+function relTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const diff = Date.now() - d.getTime();
+  const mins = Math.round(diff / 60000);
+  if (mins < 60) return `${Math.max(1, mins)}m`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
+}
+
+function duration(s: Session): string {
+  const ms = new Date(s.updatedAt).getTime() - new Date(s.createdAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  const mins = Math.max(1, Math.round(ms / 60000));
+  if (mins < 90) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  return `${h}h${mins % 60 ? ` ${mins % 60}m` : ""}`;
+}
+
+function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/**
+ * The student record page — "who am I on this platform". Session history,
+ * pod shape, GPU/WebGL reality, theme, host/guest role, and (for Hosts)
+ * how many workspaces this laptop serves for others. Layout language:
+ * specimen card with dotted leaders and a node-graph constellation.
+ */
+export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const gpu = useWebGL();
+
+  useEffect(() => {
+    let cancelled = false;
+    getOverview()
+      .then((o) => {
+        if (!cancelled) setOverview(o);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sessions = overview?.sessions ?? [];
+  const active = sessions.find(isActive) ?? null;
+  const archived = sessions.filter((s) => !isActive(s));
+  const first = sessions.length
+    ? sessions.reduce((a, b) => (a.createdAt < b.createdAt ? a : b)).createdAt
+    : null;
+  const role = overview?.device?.role ?? "guest";
+  const pods = overview?.device?.podsOnNode;
+  const spec = overview?.spec;
+  const joinedSince = first ? fmtDate(first) : null;
+
+  const rows: { label: string; value: React.ReactNode; live?: boolean }[] = [
+    {
+      label: "session",
+      value: active ? (
+        <>
+          <span className="mono">{active.id}</span>{" "}
+          <span className={`chip chip--${active.status}`}>{active.status}</span>
+        </>
+      ) : (
+        <span className="muted">none — launch to create</span>
+      ),
+    },
+    {
+      label: "pod",
+      value: spec ? (
+        <>
+          {spec.memory} / {spec.cpu} · <span className="mono">{spec.image.split("/").pop()?.split(":")[0]}</span>
+        </>
+      ) : (
+        <span className="muted">—</span>
+      ),
+    },
+    {
+      label: "gpu",
+      value: spec?.gpu ? (
+        <>
+          enabled <span className="muted">· {spec.gpu} slice</span>
+        </>
+      ) : (
+        "software rendering"
+      ),
+    },
+    {
+      label: "webgl",
+      value: gpu.api !== "none" ? (
+        <>
+          <span className="mono">{gpu.renderer || gpu.api}</span>
+        </>
+      ) : (
+        "unavailable"
+      ),
+    },
+    { label: "theme", value: currentTheme() },
+    {
+      label: "role",
+      value: (
+        <>
+          {role}
+          {pods && pods.others > 0 && (
+            <span className="muted"> · serving {pods.others} other{pods.others === 1 ? "" : "s"}</span>
+          )}
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <div className="record">
+      <p className="record__kicker mono">
+        <GlyphOne size={14} /> student record
+      </p>
+      <header className="record__head">
+        <h1 className="record__name">{overview?.username ?? "…"}</h1>
+        <p className="record__meta muted">
+          {sessions.length} session{sessions.length === 1 ? "" : "s"}
+          {joinedSince && <> · since {joinedSince}</>}
+        </p>
+        <div className="record__watermark mono" aria-hidden="true">
+          {(active?.id ?? overview?.username ?? "").slice(0, 12)}
+        </div>
+      </header>
+
+      <div className="record__body">
+        <dl className="record__rows">
+          {rows.map((r) => (
+            <div className="record__row" key={r.label} style={{ animationDelay: `${rows.indexOf(r) * 60}ms` }}>
+              <dt className="record__label mono">{r.label}</dt>
+              <dd className="record__value">{r.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <GraphConstellation live={active?.status === "ready"} />
+      </div>
+
+      {role === "host" && (
+        <section className="record__serving" aria-label="Workspaces served by this laptop">
+          <h2 className="record__section mono">
+            <GlyphRing size={16} /> serving
+          </h2>
+          <p>
+            <span className="record__big" data-count={pods?.total ?? 0}>
+              {pods?.total ?? 0}
+            </span>{" "}
+            workspace{pods?.total === 1 ? "" : "s"} on this laptop
+            {pods && pods.others > 0 && <> — {pods.others} for other students</>}
+          </p>
+          {pods && pods.members.length > 0 && (
+            <p className="muted mono small record__members">{pods.members.join(" · ")}</p>
+          )}
+        </section>
+      )}
+
+      <section className="record__archive" aria-label="Previous sessions">
+        <h2 className="record__section mono">
+          <GlyphTwo size={16} /> archive
+        </h2>
+        {failed && <p className="muted small">History unavailable right now.</p>}
+        {!failed && archived.length === 0 && (
+          <p className="muted small">No previous sessions yet — your first launch lands here.</p>
+        )}
+        <ul className="record__ledger">
+          {archived.map((s, i) => (
+            <li
+              key={s.id}
+              className="record__ledger-row"
+              style={{ animationDelay: `${i * 50}ms` }}
+            >
+              <span className="mono record__ledger-id">{s.id}</span>
+              <span className={`chip chip--${s.status}`}>{s.status}</span>
+              <span className="muted">{fmtDate(s.createdAt)} · {duration(s)}</span>
+              <button
+                type="button"
+                className="btn btn--ghost record__relaunch"
+                onClick={onLaunch}
+                title="Start a new workspace (old record stays here)"
+              >
+                relaunch →
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="row record__cta">
+        <button type="button" className="btn btn--primary btn--lg" onClick={onLaunch}>
+          {active ? "Open workspace" : "Launch workspace"}
+        </button>
+        <Link to="/cheatsheet" className="btn btn--ghost">
+          Survival kit
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 export function LaunchPage() {
@@ -142,19 +353,7 @@ export function LaunchPage() {
   if (!session || session.status === "stopped") {
     return (
       <main className="launch">
-        <div className="panel panel--hero">
-          <h1>Your private ROS 2 workspace</h1>
-          <p className="muted">
-            We start a private ROS 2 Jazzy + Gazebo Harmonic environment just
-            for you.
-          </p>
-          <button type="button" className="btn btn--primary btn--lg" onClick={() => void onLaunch()}>
-            Launch workspace
-          </button>
-          {session?.status === "stopped" && (
-            <p className="muted small">Previous session stopped. Restart whenever ready.</p>
-          )}
-        </div>
+        <StudentRecord onLaunch={() => void onLaunch()} />
         <ToastStack toasts={toasts} onDismiss={dismiss} />
       </main>
     );

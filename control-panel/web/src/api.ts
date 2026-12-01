@@ -28,6 +28,44 @@ export interface Session {
 
 export const CSRF_HEADER = "X-CSRF-Token";
 
+/** The fixed shape of every session pod, reported by the panel. */
+export interface PodSpec {
+  image: string;
+  cpu: string;
+  memory: string;
+  gpu?: string;
+  storage: string;
+}
+
+export interface NodeInfo {
+  id: string;
+  hostname: string;
+  os: string;
+  arch: string;
+  cpu: number;
+  ram_gb: number;
+  gpu: string;
+  status: string;
+  node_name: string;
+}
+
+export interface DeviceInfo {
+  role: "host" | "guest";
+  node?: NodeInfo;
+  podsOnNode?: { total: number; others: number; members: string[] };
+}
+
+export interface Overview {
+  username: string;
+  sessions: Session[];
+  spec?: PodSpec;
+  device?: DeviceInfo;
+}
+
+export async function getOverview(): Promise<Overview> {
+  return request("/api/overview");
+}
+
 function creds(): { token: string; csrf: string } {
   return {
     token: localStorage.getItem("ldndrc.token") ?? "",

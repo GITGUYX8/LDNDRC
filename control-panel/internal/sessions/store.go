@@ -235,6 +235,39 @@ func (s *Store) List(username string) []Session {
 	return []Session{s.sessions[id]}
 }
 
+// History returns every session record for a user across their lifetime —
+// active, stopped and errored. Unlike List it does not collapse to the
+// current session; the student record page renders this as an archive.
+func (s *Store) History(username string) []Session {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Session, 0, 4)
+	for _, sess := range s.sessions {
+		if sess.Username == username {
+			out = append(out, sess)
+		}
+	}
+	// Newest first for the ledger.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].CreatedAt.After(out[j-1].CreatedAt); j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// AllSessions returns every session record regardless of owner. The
+// student record page uses it to attribute pods on a Host node to users.
+func (s *Store) AllSessions() []Session {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Session, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		out = append(out, sess)
+	}
+	return out
+}
+
 func (s *Store) Get(username, id string) (Session, error) {
 	s.mu.RLock()
 	session, ok := s.sessions[id]
