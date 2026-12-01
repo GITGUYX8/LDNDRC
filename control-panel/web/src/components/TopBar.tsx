@@ -20,8 +20,12 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar__left">
         <span className="brand" aria-label="LDNDRC home">
-          <span className="brand__mark" aria-hidden="true">◆</span> LDNDRC
+          <Link to="/launch"><span className="brand__mark" aria-hidden="true">◆</span> LDNDRC</Link>
         </span>
+        <nav className="topbar__nav" aria-label="Primary navigation">
+          <NavLink to="/launch">Workspace</NavLink>
+          <NavLink to="/admin">Admin</NavLink>
+        </nav>
         <nav className="views" aria-label="Workspace view">
           <NavLink
             className={({ isActive }) =>

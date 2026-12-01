@@ -147,14 +147,15 @@ func (p *KubernetesProvisioner) resources(session Session) []*unstructured.Unstr
 		map[string]interface{}{"name": "ROS_DOMAIN_ID", "value": fmt.Sprint(session.RosDomainID)},
 		map[string]interface{}{"name": "ROS_AUTOMATIC_DISCOVERY_RANGE", "value": "LOCALHOST"},
 		map[string]interface{}{"name": "SELKIES_PORT", "value": "8080"},
+		map[string]interface{}{"name": "SELKIES_MODE", "value": "webrtc"},
 		map[string]interface{}{"name": "NVIDIA_VISIBLE_DEVICES", "value": "all"},
 		map[string]interface{}{"name": "NVIDIA_DRIVER_CAPABILITIES", "value": "graphics,utility,compute,video,display"},
 	}
 	requests := map[string]interface{}{
-		"cpu": "500m", "memory": "2Gi",
+		"cpu": "500m", "memory": "4Gi",
 	}
 	limits := map[string]interface{}{
-		"cpu": "2", "memory": "4Gi",
+		"cpu": "2", "memory": "8Gi",
 	}
 	// GPU time-slices are requested only when configured: a "0" (or empty)
 	// SESSION_GPU_LIMIT lets sessions schedule on GPU-less nodes such as

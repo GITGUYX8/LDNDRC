@@ -26,26 +26,26 @@ const USER_KEY = "ldndrc.user";
 export function AuthProvider({ children }: { children: ReactNode }) {
   // Token lives in state (memory-first per R3) with a sessionStorage mirror
   // so a reload does not force re-login; CSRF mirrors the same way.
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? "");
-  const [csrf, setCsrf] = useState(() => sessionStorage.getItem(CSRF_KEY) ?? "");
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) ?? "");
+  const [csrf, setCsrf] = useState(() => localStorage.getItem(CSRF_KEY) ?? "");
   const [username, setUsername] = useState(
-    () => sessionStorage.getItem(USER_KEY) ?? "",
+    () => localStorage.getItem(USER_KEY) ?? "",
   );
 
   const login = useCallback(async (user: string, password: string) => {
     const { token: t, csrf: c } = await apiLogin(user, password);
-    sessionStorage.setItem(TOKEN_KEY, t);
-    sessionStorage.setItem(CSRF_KEY, c);
-    sessionStorage.setItem(USER_KEY, user);
+    localStorage.setItem(TOKEN_KEY, t);
+    localStorage.setItem(CSRF_KEY, c);
+    localStorage.setItem(USER_KEY, user);
     setToken(t);
     setCsrf(c);
     setUsername(user);
   }, []);
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(CSRF_KEY);
-    sessionStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(CSRF_KEY);
+    localStorage.removeItem(USER_KEY);
     setToken("");
     setCsrf("");
     setUsername("");

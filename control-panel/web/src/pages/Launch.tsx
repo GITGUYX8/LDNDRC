@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   createSession,
   deleteSession,
@@ -18,6 +19,7 @@ function isActive(s: Session): boolean {
 }
 
 export function LaunchPage() {
+  const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("loading");
   const [session, setSession] = useState<Session | null>(null);
   const [detail, setDetail] = useState("");
@@ -70,6 +72,12 @@ export function LaunchPage() {
     }, 2000);
     return () => window.clearInterval(pollRef.current);
   }, [session?.id, session?.status, push]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (session?.status === "ready") {
+      navigate("/app?view=split", { replace: true });
+    }
+  }, [session?.status, navigate]);
 
   async function onLaunch() {
     setPhase("creating");

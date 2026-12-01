@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 export interface Toast {
   id: number;
@@ -9,15 +9,17 @@ let nextId = 1;
 
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = (text: string) => {
+  const push = useCallback((text: string) => {
     const id = nextId++;
     setToasts((t) => [...t, { id, text }]);
     window.setTimeout(() => {
       setToasts((t) => t.filter((x) => x.id !== id));
     }, 6000);
-  };
-  const dismiss = (id: number) =>
-    setToasts((t) => t.filter((x) => x.id !== id));
+  }, []);
+  const dismiss = useCallback(
+    (id: number) => setToasts((t) => t.filter((x) => x.id !== id)),
+    [],
+  );
   return { toasts, push, dismiss };
 }
 

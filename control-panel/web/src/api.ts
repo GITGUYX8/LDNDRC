@@ -30,8 +30,8 @@ export const CSRF_HEADER = "X-CSRF-Token";
 
 function creds(): { token: string; csrf: string } {
   return {
-    token: sessionStorage.getItem("ldndrc.token") ?? "",
-    csrf: sessionStorage.getItem("ldndrc.csrf") ?? "",
+    token: localStorage.getItem("ldndrc.token") ?? "",
+    csrf: localStorage.getItem("ldndrc.csrf") ?? "",
   };
 }
 
