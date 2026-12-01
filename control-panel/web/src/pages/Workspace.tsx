@@ -6,6 +6,7 @@ import { parseView, type View } from "../hooks";
 import { TopBar } from "../components/TopBar";
 import { Rail } from "../components/Rail";
 import { ToastStack, useToasts } from "../components/Toast";
+import { GazeboScene } from "../components/GazeboScene";
 
 const RATIO_KEY = "ldndrc.splitRatio";
 
@@ -129,7 +130,6 @@ export function WorkspacePage() {
   }, [dragging, ratio]);
 
   const codeSrc = toolUrl("code");
-  const simSrc = toolUrl("sim");
   const unknownSuffix = !gatewayBaseDomain();
 
   return (
@@ -191,58 +191,18 @@ export function WorkspacePage() {
               }}
             />
           )}
-          {view !== "code" && (
-            <section
-              className="stage__pane"
-              aria-label="Sim"
-              style={
-                view === "split"
-                  ? { width: `${Math.round((1 - ratio) * 100)}%` }
-                  : undefined
-              }
-              data-visible={view === "sim" || view === "split"}
-            >
-              {simSrc ? (
-                <iframe
-                  key={`sim-${reloadKey}`}
-                  title="Sim"
-                  src={simSrc}
-                  className="stage__frame"
-                  onLoad={() => setDropped(false)}
-                  onError={() => noteDrop("Sim")}
-                />
-              ) : (
-                <div className="stage__empty">
-                  <p>Sim stream unavailable on this host.</p>
-                  <button type="button" className="btn" onClick={reconnect}>
-                    Reconnect
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-          {/* Keep the hidden pane mounted for instant switching: visibility
-              toggling (not unmount) preserves code-server + sim sockets. */}
-          {view === "sim" && codeSrc && (
-            <iframe
-              key={`code-hidden-${reloadKey}`}
-              title="Code (background)"
-              src={codeSrc}
-              className="stage__frame stage__frame--hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-          )}
-          {view === "code" && simSrc && (
-            <iframe
-              key={`sim-hidden-${reloadKey}`}
-              title="Sim (background)"
-              src={simSrc}
-              className="stage__frame stage__frame--hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-          )}
+          <section
+            className="stage__pane"
+            aria-label="Sim"
+            data-visible={view === "sim" || view === "split"}
+            style={
+              view === "split"
+                ? { width: `${Math.round((1 - ratio) * 100)}%` }
+                : undefined
+            }
+          >
+            <GazeboScene active={view === "sim" || view === "split"} />
+          </section>
         </div>
       </div>
       {view !== "code" && (
