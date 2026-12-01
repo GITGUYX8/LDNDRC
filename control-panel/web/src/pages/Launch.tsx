@@ -11,6 +11,7 @@ import {
   type Session,
 } from "../api";
 import { GraphConstellation, GlyphOne, GlyphRing, GlyphTwo } from "../components/glyphs";
+import statueUrl from "../assets/statue.jpg";
 import { Stepper, stepsFor } from "../components/Stepper";
 import { useElapsed } from "../hooks";
 import { ToastStack, useToasts } from "../components/Toast";
@@ -57,6 +58,7 @@ function fmtDate(iso: string): string {
 export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const gpu = useWebGL();
 
   useEffect(() => {
@@ -142,59 +144,88 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
 
   return (
     <div className="record">
-      <p className="record__kicker mono">
-        <GlyphOne size={14} /> student record
-      </p>
-      <header className="record__head">
-        <h1 className="record__name">{overview?.username ?? "…"}</h1>
-        <p className="record__meta muted">
-          {sessions.length} session{sessions.length === 1 ? "" : "s"}
-          {joinedSince && <> · since {joinedSince}</>}
-        </p>
-        <div className="record__watermark mono" aria-hidden="true">
-          {(active?.id ?? overview?.username ?? "").slice(0, 12)}
-        </div>
-      </header>
-
-      <div className="record__body">
-        <dl className="record__rows">
-          {rows.map((r) => (
-            <div className="record__row" key={r.label} style={{ animationDelay: `${rows.indexOf(r) * 60}ms` }}>
-              <dt className="record__label mono">{r.label}</dt>
-              <dd className="record__value">{r.value}</dd>
+      <div className="record__hero">
+        <div className="record__intro">
+          <p className="record__kicker mono">
+            <GlyphOne size={14} /> student record
+          </p>
+          <header className="record__head">
+            <h1 className="record__name">{overview?.username ?? "…"}</h1>
+            <div className="record__watermark mono" aria-hidden="true">
+              {(active?.id ?? overview?.username ?? "").slice(0, 12)}
             </div>
-          ))}
-        </dl>
-        <GraphConstellation live={active?.status === "ready"} />
+            <p className="record__meta muted">
+              {sessions.length} session{sessions.length === 1 ? "" : "s"}
+              {joinedSince && <> · since {joinedSince}</>}
+            </p>
+          </header>
+
+          <dl className="record__rows">
+            {rows.map((r, i) => (
+              <div className="record__row" key={r.label} style={{ animationDelay: `${i * 50}ms` }}>
+                <dt className="record__label mono">{r.label}</dt>
+                <dd className="record__value">{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="row record__cta">
+            <button type="button" className="btn btn--primary btn--lg" onClick={onLaunch}>
+              {active ? "Open workspace" : "Launch workspace"}
+            </button>
+            <Link to="/cheatsheet" className="btn btn--ghost">
+              Survival kit
+            </Link>
+            {active && <span className="record__cta-note mono muted">{active.id}</span>}
+          </div>
+
+          {role === "host" && (
+            <p className="record__serving">
+              <GlyphRing size={14} />
+              <span>
+                <span className="record__big" data-count={pods?.total ?? 0}>
+                  {pods?.total ?? 0}
+                </span>{" "}
+                workspace{pods?.total === 1 ? "" : "s"} on this laptop
+                {pods && pods.others > 0 && <> — {pods.others} for other students</>}
+              </span>
+              {pods && pods.members.length > 0 && (
+                <span className="record__members mono muted">{pods.members.join(" · ")}</span>
+              )}
+            </p>
+          )}
+        </div>
+
+        <figure className="record__statue" aria-hidden="true">
+          <img className="record__statue-img" src={statueUrl} alt="" />
+          <div className="record__statue-overlay">
+            <GraphConstellation live={active?.status === "ready"} />
+          </div>
+          <figcaption className="record__statue-cap mono">specimen · {role}</figcaption>
+        </figure>
       </div>
 
-      {role === "host" && (
-        <section className="record__serving" aria-label="Workspaces served by this laptop">
-          <h2 className="record__section mono">
-            <GlyphRing size={16} /> serving
-          </h2>
-          <p>
-            <span className="record__big" data-count={pods?.total ?? 0}>
-              {pods?.total ?? 0}
-            </span>{" "}
-            workspace{pods?.total === 1 ? "" : "s"} on this laptop
-            {pods && pods.others > 0 && <> — {pods.others} for other students</>}
-          </p>
-          {pods && pods.members.length > 0 && (
-            <p className="muted mono small record__members">{pods.members.join(" · ")}</p>
-          )}
-        </section>
-      )}
-
       <section className="record__archive" aria-label="Previous sessions">
-        <h2 className="record__section mono">
-          <GlyphTwo size={16} /> archive
-        </h2>
+        <div className="record__archive-head">
+          <h2 className="record__section mono">
+            <GlyphTwo size={16} /> archive
+          </h2>
+          {archived.length > 3 && (
+            <button
+              type="button"
+              className="btn btn--ghost record__expand"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+            >
+              {expanded ? "collapse" : `show all ${archived.length}`}
+            </button>
+          )}
+        </div>
         {failed && <p className="muted small">History unavailable right now.</p>}
         {!failed && archived.length === 0 && (
           <p className="muted small">No previous sessions yet — your first launch lands here.</p>
         )}
-        <ul className="record__ledger">
+        <ul className={`record__ledger${expanded ? " record__ledger--expanded" : ""}`}>
           {archived.map((s, i) => (
             <li
               key={s.id}
@@ -203,7 +234,9 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
             >
               <span className="mono record__ledger-id">{s.id}</span>
               <span className={`chip chip--${s.status}`}>{s.status}</span>
-              <span className="muted">{fmtDate(s.createdAt)} · {duration(s)}</span>
+              <span className="muted record__ledger-when">
+                {fmtDate(s.createdAt)} · {duration(s)}
+              </span>
               <button
                 type="button"
                 className="btn btn--ghost record__relaunch"
@@ -216,15 +249,6 @@ export function StudentRecord({ onLaunch }: { onLaunch: () => void }) {
           ))}
         </ul>
       </section>
-
-      <div className="row record__cta">
-        <button type="button" className="btn btn--primary btn--lg" onClick={onLaunch}>
-          {active ? "Open workspace" : "Launch workspace"}
-        </button>
-        <Link to="/cheatsheet" className="btn btn--ghost">
-          Survival kit
-        </Link>
-      </div>
     </div>
   );
 }
@@ -352,7 +376,7 @@ export function LaunchPage() {
 
   if (!session || session.status === "stopped") {
     return (
-      <main className="launch">
+      <main className="launch launch--record">
         <StudentRecord onLaunch={() => void onLaunch()} />
         <ToastStack toasts={toasts} onDismiss={dismiss} />
       </main>
