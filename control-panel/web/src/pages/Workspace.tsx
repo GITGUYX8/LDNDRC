@@ -106,23 +106,50 @@ export function WorkspacePage() {
     }
   }
 
-  function onDividerDown(e: React.PointerEvent) {
+  function onDividerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
+    const el = e.currentTarget;
+    // Pointer capture retargets every later move/up to the divider so
+    // hovering the code iframe mid-drag cannot swallow the gesture. Some
+    // pointer IDs (synthetic events, certain pens) cannot be captured —
+    // fall back to window listeners in that case.
+    let captured = false;
+    try {
+      el.setPointerCapture(e.pointerId);
+      captured = true;
+    } catch {
+      /* fall back below */
+    }
     setDragging(true);
     const move = (ev: PointerEvent) => {
-      const el = stageRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
       const v = (ev.clientX - rect.left) / rect.width;
       setRatio(Math.min(0.8, Math.max(0.2, v)));
     };
-    const up = () => {
-      setDragging(false);
+    const up = (ev: PointerEvent) => {
+      if (captured) {
+        try {
+          el.releasePointerCapture(ev.pointerId);
+        } catch {
+          /* already released */
+        }
+      }
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setDragging(false);
     };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   useEffect(() => {
@@ -137,7 +164,7 @@ export function WorkspacePage() {
       <TopBar session={session} view={view} onStop={onStop} />
       <div className="shell__body">
         <Rail view={view} dropped={dropped} onReconnect={reconnect} />
-        <div className="stage" ref={stageRef}>
+        <div className={`stage${dragging ? " stage--dragging" : ""}`} ref={stageRef}>
           {unknownSuffix && (
             <p className="banner banner--warn" role="note">
               Tool iframes need a{" "}

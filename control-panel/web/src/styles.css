@@ -255,6 +255,41 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 .rail__btn:hover { background: var(--panel-raised); color: var(--ink); }
 .rail__btn--active { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }
 .rail__btn--alert { border-color: var(--warn); color: var(--warn); }
+.rail__sep {
+  width: 24px;
+  height: 1px;
+  margin: 0.35rem 0;
+  background: var(--line-soft);
+}
+.rail__spacer { flex: 1; }
+/* Hover description: a small terminal chip sliding out to the right. */
+.rail__btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-6px);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: color-mix(in srgb, #0a0a0a 94%, transparent);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  padding: 0.32rem 0.6rem;
+  z-index: 70;
+  transition:
+    opacity var(--snap) var(--ease-out),
+    transform var(--move) var(--ease-out);
+}
+.rail__btn:hover::after,
+.rail__btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
 .rail__badge {
   position: absolute;
   top: -4px;
@@ -275,12 +310,54 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 .stage__frame { flex: 1; width: 100%; height: 100%; border: 0; background: var(--panel); }
 .stage__frame--hidden { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
 .stage__divider {
-  width: 8px;
+  position: relative;
+  width: 12px;
   flex: none;
   cursor: col-resize;
-  background: var(--line);
+  background: transparent;
+  touch-action: none;
+  z-index: 4;
 }
-.stage__divider:hover, .stage__divider:focus-visible { background: var(--accent); }
+.stage__divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--line-soft);
+  transition: background-color var(--snap) var(--ease-quad), width var(--move) var(--ease-out);
+}
+.stage__divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background:
+    radial-gradient(circle 1.5px at 50% 6%, var(--muted) 99%, transparent) 0 0 / 100% 12px repeat-y;
+  opacity: 0.55;
+  transition: opacity var(--snap) var(--ease-quad), background-color var(--snap) var(--ease-quad);
+}
+.stage__divider:hover, .stage__divider:focus-visible {
+  outline: none;
+}
+.stage__divider:hover::before, .stage__divider:focus-visible::before,
+.stage--dragging .stage__divider::before {
+  background: var(--accent);
+  width: 2px;
+}
+.stage__divider:hover::after, .stage__divider:focus-visible::after,
+.stage--dragging .stage__divider::after {
+  opacity: 1;
+}
+/* While dragging: iframes must not eat pointer moves, text must not select. */
+.stage--dragging { user-select: none; }
+.stage--dragging iframe { pointer-events: none; }
 .stage__empty { margin: auto; text-align: center; color: var(--muted); }
 .gazebo-scene { position: relative; flex: 1; min-width: 0; min-height: 0; background: #05070b; overflow: hidden; }
 .gazebo-scene__canvas { position: absolute; inset: 0; }
@@ -350,6 +427,11 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   .topbar__left, .topbar__right { gap: 0.35rem; }
   /* Primary nav duplicates the rail links; collapse it first. */
   .topbar__nav { display: none; }
+}
+@media (max-width: 980px) { .user__admin { display: none; } }
+@media (max-width: 860px) {
+  .user__name { display: none; }
+  .btn { padding: 0.45rem 0.7rem; }
 }
 @media (max-width: 1140px) {
   .desktop-link span.desktop-link__label { display: none; }

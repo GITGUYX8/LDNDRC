@@ -76,8 +76,8 @@ export function TopBar({
           </button>
         )}
         <span className="user" title={username}>
-          {username}
-          <Link className="btn btn--ghost" to="/admin" title="Instructor console">
+          <span className="user__name">{username}</span>
+          <Link className="btn btn--ghost user__admin" to="/admin" title="Instructor console">
             Admin
           </Link>
           <button
