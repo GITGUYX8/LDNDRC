@@ -6,6 +6,7 @@ import { LaunchPage } from "./pages/Launch";
 import { AdminPage } from "./pages/Admin";
 import { WorkspacePage } from "./pages/Workspace";
 import { DesktopPage } from "./pages/Desktop";
+import { CheatSheetPage } from "./pages/CheatSheet";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -58,6 +59,14 @@ export function App() {
         element={
           <RequireAuth>
             <AdminPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/cheatsheet"
+        element={
+          <RequireAuth>
+            <CheatSheetPage />
           </RequireAuth>
         }
       />

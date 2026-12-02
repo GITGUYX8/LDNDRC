@@ -6,9 +6,11 @@
 > looks like, what works today, what is left, and why we built it this way.
 > Mermaid diagrams render on GitHub/GitLab; a plain-text fallback follows each one.
 >
-> **Last updated:** 2026-10-13 · `main@299702f` (merges `d9d9a28` R2/R3/R4 +
-> `e5fe6cb` R6, checkpoints CP01–CP39). Written for a new contributor with
-> no prior context. Jargon is explained in (brackets: plain words) on first use.
+> **Last updated:** 2026-11-28 · `main@758cfdf` + docs refresh
+> (login fix CP40, full-disk memory CP42, onboarding portal CP41/43,
+> R2-final live through a pod-delete and a full reboot; CP01–CP44).
+> Written for a new contributor with no prior context. Jargon is
+> explained in (brackets: plain words) on first use.
 
 ## Colour legend (used in every diagram)
 
@@ -37,7 +39,7 @@ A normal day, end to end: student opens the classroom website → logs in → cl
 The "final dream" is `plan.md` (the original design, Phases 1–5) plus R7 (making it safe and sturdy for real classes):
 
 - **Final:** many laptops join with one click; every student gets code + 3D sim + desktop in the browser; login is safe (encrypted traffic = TLS, fake-request protection = CSRF); boxes survive restarts; works on Windows too; teachers see dashboards and limits.
-- **Now (Oct 2026, `main`):** one real organizer laptop (`hari`, `192.168.1.37:6443`) runs everything; students do get code + desktop + sim-data through the browser; login has fake-request protection but no encryption yet; boxes survive small restarts but not big ones; new laptops can ask to join and be approved, but the final automatic "become part of the cluster" step still needs a paired test with two real laptops.
+- **Now (Nov 2026, `main`):** one real organizer laptop (`hari`) runs everything; students get code + desktop + sim-data through the browser; login has fake-request protection (CSRF) and returning logins work again; boxes and approvals survive pod redeploys **and full reboots** (PVC memory); the onboarding portal + download counter are live; new laptops can ask, get approved and download their scripts. GPU sharing is live (CP45: every session gets the RTX 4050). What is left: a real second-machine install (being simulated on one laptop first) and the pretty 3D viewer.
 
 ```mermaid
 flowchart LR
@@ -53,12 +55,12 @@ flowchart LR
         F5["Teacher view + limits<br/>(dashboards, quotas)"]:::missing
     end
 
-    subgraph NOW["Now (Oct 2026, main)"]
+    subgraph NOW["Now (Nov 2026, main)"]
         N1["One real organizer (hari)<br/>+ browser website live"]:::done
         N2["Code 200 + Desktop 200<br/>live (sim data, viewer next)"]:::done
         N3["Login + CSRF live<br/>(TLS next)"]:::part
-        N4["Survives small restarts<br/>(big ones next)"]:::part
-        N5["Admin cards live<br/>(limits next)"]:::part
+        N4["Survives pod redeploys<br/>and reboots (PVC)"]:::done
+        N5["Admin cards + onboarding<br/>portal live (limits next)"]:::part
     end
 
     NOW -.->|"left to build"| FINAL
@@ -70,18 +72,19 @@ ASCII fallback:
 FINAL DREAM: many laptops join easily | code+sim+desktop in browser |
   safe encrypted login | survives restarts | teacher dashboards and limits.
 NOW: one organizer laptop live | code+desktop live, sim viewer next |
-  login safe-ish (encryption next) | survives small restarts (big next) |
-  admin cards live (limits next).
+  login safe (CSRF + returning login fixed; encryption next) | survives
+  pod redeploys and reboots (PVC memory) | admin cards + portal live
+  (limits next).
 ```
 
 | Area (plain words) | Final dream | Now | Status |
 |---|---|---|---|
-| Joining (adding a laptop's power) | Any laptop clicks once and joins, including Windows | Ask → approve → token works; the final install step needs a two-laptop test | Partly |
-| Student website | Login → Launch → code + 3D picture + desktop | Login → Launch → code + desktop live; 3D picture shows data, pretty viewer next | Partly |
-| Robot world (the sealed box) | Full ROS 2 (robot brain) + Gazebo (3D physics world) + TurtleBot3 moving | Live: 10.8GB image, TurtleBot3 `empty` world moves at full speed on CPU | Live |
-| Safety (who can do what) | Encrypted traffic (TLS: scrambled so Wi-Fi snoopers can't read) + fake-request tokens (CSRF: proof the click came from our own site) | CSRF live; TLS missing | Partly |
-| Memory (remembering after a restart) | Boxes and approvals live on disk, nothing lost | Small restarts lose nothing; big redeploys still lose track (fix queued) | Partly |
-| Teacher view | Who runs what, approve laptops, usage limits | Approve laptops + see sessions live; limits and dashboards later | Partly |
+| Joining (adding a laptop's power) | Any laptop clicks once and joins, including Windows | Ask → approve → ticket → portal scripts work; the final install step is being simulated on one laptop (`docs/simulation-second-laptop.md`) | Partly |
+| Student website | Login → Launch → code + 3D picture + desktop | Login → Launch → code + desktop live; onboarding portal live; 3D picture shows data, pretty viewer next | Partly |
+| Robot world (the sealed box) | Full ROS 2 (robot brain) + Gazebo (3D physics world) + TurtleBot3 moving | Live: 10.8GB image, TurtleBot3 `empty` world moves at full speed on CPU; GPU sharing queued (RTX 4050 present, toolkit/plugin missing) | Live |
+| Safety (who can do what) | Encrypted traffic (TLS: scrambled so Wi-Fi snoopers can't read) + fake-request tokens (CSRF: proof the click came from our own site) | CSRF live + login fix live; TLS missing | Partly |
+| Memory (remembering after a restart) | Boxes and approvals live on disk, nothing lost | **Done:** PVC memory — survived pod deletion and a full reboot (CP42) | Live |
+| Teacher view | Who runs what, approve laptops, usage limits | Approve laptops + see sessions live + download counter; limits and dashboards later | Partly |
 
 ## 2. How it fits together (architecture with brackets)
 
@@ -104,23 +107,28 @@ flowchart TB
     World["Robot world pod (one running box)<br/>(code-server: editor 200 = OK<br/>Selkies: desktop 200 = OK<br/>bridge 404 = data yes, pretty page no)<br/>✅ Live"]:::done
     View["Headlamp (the glass wall)<br/>(see everything running, token key)<br/>✅ Live"]:::done
     Announce["mDNS announcement<br/>(shouting 'classroom here!' on the Wi-Fi)<br/>✅ Live, guest hearing pending"]:::part
+    Portal["Onboarding portal + counter<br/>(/portal: scripts + served counts)<br/>✅ Live (CP41/43)"]:::done
 
-    Fix["Login small fix<br/>(old cookie wrongly blocks login)<br/>🔴 Next"]:::missing
-    Memory["Full memory (R2-final)<br/>(approvals + boxes on real disk)<br/>🔴 Next"]:::missing
+    Fix["Login fix<br/>(stale cookie no longer locks out)<br/>✅ Live (CP40)"]:::done
+    Memory["Full memory (R2-final)<br/>(approvals + boxes on a PVC)<br/>✅ Live (CP42)"]:::done
     Pretty["Pretty 3D viewer<br/>(today: data in a frame)<br/>🔴 Next"]:::missing
-    Join["Second laptop fully joins<br/>(install + watcher sees it)<br/>🔴 Needs two laptops"]:::missing
+    GPU["GPU sharing<br/>(RTX 4050 present; no toolkit/plugin)<br/>🔴 Next"]:::missing
+    Join["Second laptop fully joins<br/>(install + watcher sees it)<br/>🟡 Simulating on one laptop"]:::part
     Safe["Full safety (R7)<br/>(encryption + limits + dashboards)<br/>🔴 Later"]:::missing
 
     Old["Removed: one shared box<br/>old /code paths, systemd plan<br/>tiny demo image as default, Selkies 1.x"]:::gone
 
     Guest --> LAN --> Door --> Desk
     Desk --> Site
+    Desk --> Portal
     Desk --> Org --> Box --> World
     Guest --> View
     Desk -.-> Announce
     Desk -.-> Fix
     Desk -.-> Memory
+    Desk -.-> Portal
     Site -.-> Pretty
+    Site -.-> GPU
     Desk -.-> Join
 ```
 
@@ -128,12 +136,12 @@ flowchart TB
 ASCII fallback:
 
 Your laptop --Wi-Fi--> front door (:80) --> reception desk (Go program)
-  --> website (Login/Launch/Workspace/Admin) + organizer (:6443)
+  --> website (Login/Launch/Workspace/Admin) + onboarding portal + organizer (:6443)
   --> sealed box per student (recipe + address + 5GB disk)
   --> robot world (editor OK, desktop OK, sim data OK)
 You can also peek through the glass wall (Headlamp).
-Still to build: login small fix, full memory on disk, pretty 3D viewer,
-  second laptop fully joining, full safety (encryption + limits).
+Still to build: GPU sharing, simulated second-laptop join, pretty 3D viewer,
+  full safety (encryption + limits).
 Removed along the way: one shared box, old web paths, systemd plan,
   tiny demo image as default, Selkies 1.x installer.
 ```
@@ -156,10 +164,13 @@ Removed along the way: one shared box, old web paths, systemd plan,
 | Bootstrap token (join ticket) | A one-time password the organizer mints (valid 15 minutes) so a new laptop can join. Second ask gets "status only" — the ticket is given once. |
 | CSRF token (proof the click is ours) | A secret stamp the login gives the website. Every change (create/stop/approve) must show it, so a bad website can't trick your browser into clicking. `403` = "no valid stamp, blocked". `401` = "not logged in". |
 | `sessions.json` (the notebook) | A small file where the desk writes down every box. On restart it re-reads the notebook: box still there → adopt (keep it); box gone → mark `stopped` (never silently delete). |
+| PVC (the disk Kubernetes keeps) | A small disk that outlives the desk copy. `sessions.json` + `nodes.json` live on it, so deleting the panel pod — or rebooting the whole laptop — loses nothing (CP42). |
+| Probe pinning (127.0.0.1) | The health checks used to call the pod's own IP, which goes stale when the laptop's Wi-Fi lease changes — that caused a 141-restart crashloop. They now call loopback, so IP drift cannot kill the desk (CP42). |
+| GPU sharing (nvidia.com/gpu) | Letting a session claim the graphics chip. This laptop has an RTX 4050 (driver works), but the cluster still needs the NVIDIA Container Toolkit + device plugin before `SESSION_GPU_LIMIT=1` can schedule. |
 | `SESSION_IMAGE` (which picture) | Which sealed-box picture to use. Today `ldndrc/ros2-gz:jazzy-harmonic-10f1f10c` (10.8GB, the real world). The tiny demo picture is retired. |
 | hostNetwork + delete-old-first | The desk runs directly on the organizer's network (so it can shout mDNS). Only one fits on door `:8082`, so updates must delete the old copy first — never plain restart. |
 
-Live snapshot behind this map (real master `hari`, CP33/CP35/CP37): box `ready` in ~20 seconds (picture pre-loaded, no download wait); editor shows the IDE; desktop shows the Selkies page; sim pipe answers with data; wrong or missing login correctly blocked; Admin page shows user/session/laptop cards and approve/deny works. Update rule: delete the old desk copy first, picture tarball (2.4GB packed, 10.8GB unpacked) lives in `$HOME` because `/tmp` is too small and wiped on reboot.
+Live snapshot behind this map (real master `hari`, CP33/CP35/CP37 + CP40/CP42/CP43/CP45): box `ready` in ~20 seconds (picture pre-loaded, no download wait); editor shows the IDE; desktop shows the Selkies page; sim pipe answers with data; stale-cookie re-login returns 200 while cookie mutations without the CSRF stamp stay 403; the panel pod can be deleted (and the whole laptop rebooted) without losing a single session record (PVC `reconcile: 1 adopted`); the onboarding portal serves scripts and counts real downloads; a panel-launched session requests `nvidia.com/gpu: 1` and `nvidia-smi` inside it reports the RTX 4050 (driver 615.78.08, 6141 MiB); Admin shows user/session/laptop cards and approve/deny works. Update rule: delete the old desk copy first (`maxSurge: 0` now enforces it), picture tarball (2.4GB packed, 10.8GB unpacked) lives in `$HOME` because `/tmp` is too small and wiped on reboot.
 
 ## 3. Mind-map: what is built vs what is left (+ the journey order)
 
@@ -197,17 +208,18 @@ flowchart TB
     JOIN --> J2["Approve laptops ✅ live"]:::done
     JOIN --> J3["One-time ticket ✅ live"]:::done
     JOIN --> J4["Wi-Fi announce 🟡<br/>(shouting live, hearing pending)"]:::half
-    JOIN --> J5["Second laptop install 🔴<br/>(needs two laptops)"]:::next
+    JOIN --> J5["Second laptop install 🟡<br/>(simulating on one laptop)"]:::half
+    JOIN --> J6["Onboarding portal + counter ✅ live (CP41/43)"]:::done
 
     WORLD --> W1["Real 10.8GB picture ✅ live"]:::done
     WORLD --> W2["TurtleBot3 moves ✅ live"]:::done
     WORLD --> W3["Offline models ✅ live"]:::done
-    WORLD --> W4["GPU sharing 🔴 later"]:::next
+    WORLD --> W4["GPU sharing 🔴 next<br/>(RTX 4050 present, toolkit missing)"]:::next
 
     SAFE --> F1["Click protection ✅ live"]:::done
-    SAFE --> F2["Login small fix 🔴 next"]:::next
+    SAFE --> F2["Login fix ✅ live (CP40)"]:::done
     SAFE --> F3["Small-restart memory ✅ live"]:::done
-    SAFE --> F4["Full-disk memory 🔴 next"]:::next
+    SAFE --> F4["Full-disk memory ✅ live (CP42, PVC)"]:::done
     SAFE --> F5["Encryption and limits 🔴 later (R7)"]:::next
 
     VIEW --> V1["See sessions ✅ live"]:::done
@@ -220,10 +232,10 @@ ASCII fallback (mind-map):
 
 LDNDRC
 ├── Student experience ✅ (login, launch, editor, desktop, sim data live; pretty viewer next)
-├── Cluster+joining 🟡 (ask/approve/ticket live; announce half; install needs two laptops)
-├── Robot world ✅ (real picture, TurtleBot moves, offline models; GPU later)
-├── Safety+memory 🟡 (click-protection + small-restart live; login fix + full memory + encryption next)
-└── Teacher view 🟡 (see + approve live; dashboards later)
+├── Cluster+joining 🟡 (ask/approve/ticket/portal live; announce half; install simulated next)
+├── Robot world ✅ (real picture, TurtleBot moves, offline models; GPU next)
+├── Safety+memory ✅ (click-protection + login fix + PVC memory live; encryption later)
+└── Teacher view 🟡 (see + approve + download counter live; dashboards later)
 ```
 
 ### 3b. Journey flowchart (the "in what order" — good for history)
@@ -247,13 +259,15 @@ flowchart LR
     SITE["Website CP22–26<br/>(R4 Login/Launch/<br/>Workspace/Admin)"]:::done
     WORLD["Real world CP27–38<br/>(10.8GB + desktop 200<br/>+ sim at full speed)"]:::done
     ONE["One line CP39<br/>(both tracks merged)"]:::done
-    YOU["YOU ARE HERE<br/>Oct 2026 main ✅"]:::prov
-    NEXT["Next: login fix<br/>full memory, viewer"]:::missing
+    FIXED["Fix + memory CP40/CP42<br/>(login fix + PVC memory<br/>+ storm-proof probes)"]:::done
+    PORTAL["Portal CP41/43<br/>(onboarding + counter<br/>live on a real laptop)"]:::done
+    YOU["YOU ARE HERE<br/>Nov 2026 main ✅"]:::prov
+    NEXT["Next: GPU sharing<br/>simulated join, viewer"]:::missing
     TWOLAP["Two-laptop join<br/>(R5)"]:::missing
     STURDY["Sturdy (R7)<br/>+ Windows + docs"]:::missing
     OLD["Replaced: shared box,<br/>old paths, systemd,<br/>tiny default, Selkies 1.x"]:::gone
 
-    GEN --> FND --> SES --> GATE --> PROOF --> DEMO --> JOIN --> REAL --> SAFE --> SITE --> WORLD --> ONE --> YOU --> NEXT --> TWOLAP --> STURDY
+    GEN --> FND --> SES --> GATE --> PROOF --> DEMO --> JOIN --> REAL --> SAFE --> SITE --> WORLD --> ONE --> FIXED --> PORTAL --> YOU --> NEXT --> TWOLAP --> STURDY
 ```
 
 ```text
@@ -261,7 +275,8 @@ ASCII fallback (order):
 
 idea → foundation → one-box-per-student → doors → proof → demo
   → welcoming → real organizer → safe+memory → website → real world
-  → one line => YOU ARE HERE => login fix/memory/viewer => two-laptop join => sturdy
+  → one line → login fix + PVC memory → onboarding portal
+  => YOU ARE HERE => GPU sharing / simulated join / viewer => two-laptop join => sturdy
 Replaced: shared box, old paths, systemd, tiny default, Selkies 1.x.
 ```
 

@@ -223,9 +223,13 @@ wait_approval() {
 join_k3s() {
     # The approving poll carries k3s_url + k3s_token once the panel
     # mints them (server-side; the script never fabricates them).
-    local k3s_url k3s_token answer
+    local k3s_url k3s_token node_name answer
     k3s_url=$(json_str "$POLL_BODY" k3s_url)
     k3s_token=$(json_str "$POLL_BODY" k3s_token)
+    # The panel watches for its own node name (ldndrc-<id>) before it can
+    # label the node role=host. Without --node-name the agent would use the
+    # laptop hostname and the watcher would never match it.
+    node_name=$(json_str "$POLL_BODY" node_name)
     if [ -z "$k3s_url" ] || [ -z "$k3s_token" ]; then
         log "Join token not minted yet — re-run this script in a minute to join."
         return 0
@@ -234,9 +238,9 @@ join_k3s() {
     if [ -t 0 ] && read -r answer && printf '%s' "$answer" | grep -qi '^y'; then
         log "Installing K3s agent from ${K3S_INSTALL_URL:-https://get.k3s.io} (needs sudo)…"
         if [ "$(id -u)" -eq 0 ]; then
-            curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent
+            curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
         else
-            curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | sudo -E K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent
+            curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | sudo -E K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
         fi
         log "K3s agent installed — the instructor console will show this laptop as joined."
     else

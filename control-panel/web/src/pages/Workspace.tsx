@@ -6,6 +6,7 @@ import { parseView, type View } from "../hooks";
 import { TopBar } from "../components/TopBar";
 import { Rail } from "../components/Rail";
 import { ToastStack, useToasts } from "../components/Toast";
+import { GazeboScene } from "../components/GazeboScene";
 
 const RATIO_KEY = "ldndrc.splitRatio";
 
@@ -105,23 +106,50 @@ export function WorkspacePage() {
     }
   }
 
-  function onDividerDown(e: React.PointerEvent) {
+  function onDividerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
+    const el = e.currentTarget;
+    // Pointer capture retargets every later move/up to the divider so
+    // hovering the code iframe mid-drag cannot swallow the gesture. Some
+    // pointer IDs (synthetic events, certain pens) cannot be captured —
+    // fall back to window listeners in that case.
+    let captured = false;
+    try {
+      el.setPointerCapture(e.pointerId);
+      captured = true;
+    } catch {
+      /* fall back below */
+    }
     setDragging(true);
     const move = (ev: PointerEvent) => {
-      const el = stageRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
       const v = (ev.clientX - rect.left) / rect.width;
       setRatio(Math.min(0.8, Math.max(0.2, v)));
     };
-    const up = () => {
-      setDragging(false);
+    const up = (ev: PointerEvent) => {
+      if (captured) {
+        try {
+          el.releasePointerCapture(ev.pointerId);
+        } catch {
+          /* already released */
+        }
+      }
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setDragging(false);
     };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   useEffect(() => {
@@ -129,7 +157,6 @@ export function WorkspacePage() {
   }, [dragging, ratio]);
 
   const codeSrc = toolUrl("code");
-  const simSrc = toolUrl("sim");
   const unknownSuffix = !gatewayBaseDomain();
 
   return (
@@ -137,7 +164,7 @@ export function WorkspacePage() {
       <TopBar session={session} view={view} onStop={onStop} />
       <div className="shell__body">
         <Rail view={view} dropped={dropped} onReconnect={reconnect} />
-        <div className="stage" ref={stageRef}>
+        <div className={`stage${dragging ? " stage--dragging" : ""}`} ref={stageRef}>
           {unknownSuffix && (
             <p className="banner banner--warn" role="note">
               Tool iframes need a{" "}
@@ -152,12 +179,13 @@ export function WorkspacePage() {
               aria-label="Code"
               style={
                 view === "split"
-                  ? { width: `${Math.round(ratio * 100)}%` }
+                  ? { flex: `0 0 calc(${Math.round(ratio * 100)}% - 6px)` }
                   : undefined
               }
               hidden={false}
               data-visible={view === "code" || view === "split"}
             >
+              <span className="pane-tag" aria-hidden="true">01 // code</span>
               {codeSrc ? (
                 <iframe
                   key={`code-${reloadKey}`}
@@ -191,58 +219,19 @@ export function WorkspacePage() {
               }}
             />
           )}
-          {view !== "code" && (
-            <section
-              className="stage__pane"
-              aria-label="Sim"
-              style={
-                view === "split"
-                  ? { width: `${Math.round((1 - ratio) * 100)}%` }
-                  : undefined
-              }
-              data-visible={view === "sim" || view === "split"}
-            >
-              {simSrc ? (
-                <iframe
-                  key={`sim-${reloadKey}`}
-                  title="Sim"
-                  src={simSrc}
-                  className="stage__frame"
-                  onLoad={() => setDropped(false)}
-                  onError={() => noteDrop("Sim")}
-                />
-              ) : (
-                <div className="stage__empty">
-                  <p>Sim stream unavailable on this host.</p>
-                  <button type="button" className="btn" onClick={reconnect}>
-                    Reconnect
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-          {/* Keep the hidden pane mounted for instant switching: visibility
-              toggling (not unmount) preserves code-server + sim sockets. */}
-          {view === "sim" && codeSrc && (
-            <iframe
-              key={`code-hidden-${reloadKey}`}
-              title="Code (background)"
-              src={codeSrc}
-              className="stage__frame stage__frame--hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-          )}
-          {view === "code" && simSrc && (
-            <iframe
-              key={`sim-hidden-${reloadKey}`}
-              title="Sim (background)"
-              src={simSrc}
-              className="stage__frame stage__frame--hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-          )}
+          <section
+            className="stage__pane"
+            aria-label="Sim"
+            data-visible={view === "sim" || view === "split"}
+            style={
+              view === "split"
+                ? { flex: `0 0 calc(${Math.round((1 - ratio) * 100)}% - 6px)` }
+                : undefined
+            }
+          >
+            <span className="pane-tag" aria-hidden="true">02 // sim</span>
+            <GazeboScene active={view === "sim" || view === "split"} />
+          </section>
         </div>
       </div>
       {view !== "code" && (

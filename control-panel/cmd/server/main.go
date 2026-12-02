@@ -15,6 +15,7 @@ import (
 	"github.com/ldndrc/control-panel/internal/nodes"
 	"github.com/ldndrc/control-panel/internal/portal"
 	"github.com/ldndrc/control-panel/internal/sessions"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -62,6 +63,10 @@ func main() {
 	var (
 		k8sClient kubernetes.Interface
 		minter    nodes.Minter
+		// clusterLens + ipIndex power GET /api/overview (student record
+		// page). Nil outside the cluster — the route degrades gracefully.
+		clusterLens httpapi.ClusterLens
+		ipIndex     httpapi.NodeIPResolver
 	)
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" || os.Getenv("KUBERNETES_IN_CLUSTER") == "true" {
 		namespace := os.Getenv("SESSION_NAMESPACE")
@@ -76,6 +81,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("configure Kubernetes session provisioner: %v", err)
 		}
+		clusterLens = provisioner
 		sessionStore, err = sessions.NewStoreWithProvisionerAndPath(provisioner, sessionsDB)
 		if err != nil {
 			log.Fatalf("load sessions db: %v", err)
@@ -91,6 +97,30 @@ func main() {
 			log.Fatalf("create Kubernetes client: %v", err)
 		}
 		minter = nodes.NewBootstrapMinter(k8sClient)
+		// The panel itself runs hostNetwork on the master. Requests made on
+		// the master hairpin through cni0 and arrive with the bridge
+		// gateway as their source, so map that gateway to the master node
+		// as well — otherwise the master's own student reads as "guest".
+		selfNode := os.Getenv("NODENAME")
+		if selfNode == "" {
+			// hostNetwork fallback: the pod name is NOT the node name, so
+			// only trust the hostname when it matches a k8s node we know.
+			hostname, err := os.Hostname()
+			if err == nil {
+				if nodes, nerr := k8sClient.CoreV1().Nodes().List(context.Background(), metav1.ListOptions{}); nerr == nil {
+					for _, n := range nodes.Items {
+						if n.Name == hostname {
+							selfNode = hostname
+							break
+						}
+					}
+				}
+			}
+		}
+		if selfNode == "" {
+			log.Print("lanResolver: NODENAME empty — master self-role detection off")
+		}
+		ipIndex = &lanResolver{inner: nodes.NewIPIndex(k8sClient), selfNode: selfNode}
 		go nodes.NewWatcher(nodeStore, k8sClient, 5*time.Second).Run(context.Background())
 	}
 	portNum, err := strconv.Atoi(port)
@@ -107,7 +137,8 @@ func main() {
 			defer adv.Shutdown()
 		}
 	}
-	apiHandler := httpapi.NewRouterWithNodes(authSvc, sessionStore, nodeStore, minter, portalH)
+	apiHandler := httpapi.NewRouterWithNodes(authSvc, sessionStore, nodeStore, minter, portalH,
+		sessionStore, clusterLens, ipIndex)
 	gatewayHandler := gateway.NewSessionHandler(authSvc, sessionStore, apiHandler)
 
 	server := &http.Server{

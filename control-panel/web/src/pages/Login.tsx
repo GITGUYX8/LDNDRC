@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import mark from "../assets/mark.png";
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -34,7 +35,7 @@ export function LoginPage() {
     <main className="login">
       <div className="login__card">
         <div className="brand brand--lg">
-          <span className="brand__mark" aria-hidden="true">◆</span> LDNDRC
+          <img className="brand__mark" src={mark} alt="" aria-hidden="true" /> LDNDRC
         </div>
         <p className="muted">ROS 2 &amp; Gazebo in your browser.</p>
         <h1>Sign in</h1>

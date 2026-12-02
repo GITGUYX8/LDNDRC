@@ -11,6 +11,12 @@ metadata:
     app.kubernetes.io/part-of: ldndrc
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - control.ros-platform.local
+        - editor.ros-platform.local
+        - desktop.ros-platform.local
+        - gazebo.ros-platform.local
   rules:
     - host: control.ros-platform.local
       http:

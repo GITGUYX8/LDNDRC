@@ -28,6 +28,62 @@ type sessionStore interface {
 	Delete(username, id string) (sessions.Session, error)
 }
 
+// HistoryReader exposes full per-user session history (active + archived).
+// Satisfied by *sessions.Store in production.
+type HistoryReader interface {
+	History(username string) []sessions.Session
+}
+
+// SessionRegistry maps pod session IDs back to owners.
+// Satisfied by *sessions.Store in production.
+type SessionRegistry interface {
+	AllSessions() []sessions.Session
+}
+
+// ClusterLens reads cluster-level facts for the student record page.
+// Satisfied by *sessions.KubernetesProvisioner in production.
+type ClusterLens interface {
+	Spec() sessions.Spec
+	SessionPodsOnNode(nodeName string) ([]string, error)
+}
+
+// NodeIPResolver maps node names to LAN addresses for host detection.
+// Satisfied by *nodes.IPIndex in production.
+type NodeIPResolver interface {
+	IPs() map[string]string
+}
+
+// resolveNodeName finds which cluster node (if any) the request came from.
+// Behind Traefik the direct peer is the ingress, so X-Forwarded-For wins;
+// the header is only trusted on the trusted LAN surface this panel serves.
+func resolveNodeName(r *http.Request, ips NodeIPResolver) string {
+	if ips == nil {
+		return ""
+	}
+	byIP := ips.IPs()
+	if len(byIP) == 0 {
+		return ""
+	}
+	candidates := []string{}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		for _, part := range strings.Split(xff, ",") {
+			candidates = append(candidates, strings.TrimSpace(part))
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	candidates = append(candidates, host)
+	for _, ip := range candidates {
+		if name, ok := byIP[ip]; ok {
+			return name
+		}
+	}
+	log.Printf("overview: no node match (candidates=%v, known=%v)", candidates, byIP)
+	return ""
+}
+
 // NewRouter builds the root handler. authSvc provides JWT issuing/verifying;
 // store, when non-nil, enables the session endpoints; nodeStore, when
 // non-nil, enables the Host-onboarding node endpoints (minter may be nil
@@ -47,7 +103,39 @@ func firstStore(store []sessionStore) sessionStore {
 // LAN onboarding portal. portalH, when non-nil, serves the pre-approval
 // captive portal and download-counter routes (no auth — untrusted
 // laptops must reach them).
-func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *nodes.Store, minter nodes.Minter, portalH *portal.Handler) http.Handler {
+//
+// Extras extend the API without widening the core constructor. The
+// student record page (GET /api/overview) enriches its answer from
+// whichever of these are present:
+//   - HistoryReader     — full per-user session history (the store)
+//   - ClusterLens       — pod spec + pods per node (the provisioner)
+//   - SessionRegistry   — owner attribution for pods (the store)
+//   - NodeIPResolver    — node name -> LAN IP for host detection
+//
+// Unknown extras are ignored, so tests keep the short signatures.
+func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *nodes.Store, minter nodes.Minter, portalH *portal.Handler, extras ...any) http.Handler {
+	var (
+		history  HistoryReader
+		lens     ClusterLens
+		registry SessionRegistry
+		ips      NodeIPResolver
+	)
+	for _, extra := range extras {
+		// Sequential ifs, not a type switch: the production store satisfies
+		// several of these at once, and a switch would bind only the first.
+		if h, ok := extra.(HistoryReader); ok {
+			history = h
+		}
+		if l, ok := extra.(ClusterLens); ok {
+			lens = l
+		}
+		if reg, ok := extra.(SessionRegistry); ok {
+			registry = reg
+		}
+		if res, ok := extra.(NodeIPResolver); ok {
+			ips = res
+		}
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", healthHandler)
@@ -133,6 +221,81 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 			writeJSON(w, http.StatusOK, map[string]any{"session": session})
 		})
 	}
+
+	// Student record page: one call that answers "who am I on this
+	// platform" — full session history, the pod shape, GPU shape, and the
+	// requester's role (Host laptop serving others vs guest).
+	mux.HandleFunc("GET /api/overview", func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := bearerClaims(r, authSvc)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		user := claims.Username
+		resp := map[string]any{"username": user}
+
+		if history != nil {
+			resp["sessions"] = history.History(user)
+		}
+		if lens != nil {
+			resp["spec"] = lens.Spec()
+		}
+
+		device := map[string]any{"role": "guest"}
+		nodeName := resolveNodeName(r, ips)
+		if nodeName != "" {
+			// A request originating from a node's LAN address means the
+			// student is on that Host laptop, nodeStore or not.
+			device["role"] = "host"
+			if nodeStore != nil {
+				for _, n := range nodeStore.List() {
+					if n.NodeName == nodeName && n.Status == nodes.StatusJoined {
+						device["node"] = n
+						break
+					}
+				}
+			}
+		}
+		if nodeName != "" && lens != nil {
+			if podIDs, err := lens.SessionPodsOnNode(nodeName); err == nil {
+				members := make([]string, 0, len(podIDs))
+				others := make([]string, 0, len(podIDs))
+				if registry != nil {
+					byID := map[string]string{}
+					for _, s := range registry.AllSessions() {
+						byID[s.ID] = s.Username
+					}
+					for _, id := range podIDs {
+						owner := byID[id]
+						if owner == "" {
+							owner = "unknown"
+						}
+						members = append(members, owner)
+						if owner != user {
+							others = append(others, owner)
+						}
+					}
+				}
+				device["podsOnNode"] = map[string]any{
+					"total":   len(podIDs),
+					"others":  len(others),
+					"members": members,
+				}
+			}
+		}
+		resp["device"] = device
+		// seenIP: which address the panel believed the request came from.
+		// Diagnoses role-detection misses (proxy hops stripping XFF).
+		if ips != nil {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				host = r.RemoteAddr
+			}
+			xff := r.Header.Get("X-Forwarded-For")
+			device["seenIP"] = map[string]string{"xff": xff, "remote": host}
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
 
 	if nodeStore != nil {
 		limiter := newRateLimiter(10, time.Minute)

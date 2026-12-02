@@ -361,7 +361,7 @@ Gateway errors are plain and diagnosable: `401` = log in first, `404` = no activ
 │   └── demo-standin/       # Tiny stand-in HTTP server so sessions reach `ready` without the full image
 ├── sim-web-app/            # gzweb WebSocket viewer (Vite test harness for the :9002 render path)
 ├── docs/                   # roadmap.md (done-vs-remaining map), host-joiner-tui-spec.md, lan-onboarding-portal.md, local-cluster-headlamp.md
-└── local_dev_docs/         # 15 build checkpoints (join logic → live K3s verification)
+└── local_dev_docs/         # 43 build checkpoints (join logic → live K3s verification)
 ```
 
 ## API Reference (control panel `:8082`)
@@ -395,4 +395,8 @@ Each session pod is a **fully isolated ROS 2 environment**: all containers share
 
 ## Status
 
-Built incrementally across 15 checkpoints (`local_dev_docs/`); `docs/roadmap.md` is the done-vs-remaining map. Live on K3s with the demo stand-in image; production sessions use the full Jazzy/Harmonic workspace image with GPU (`SESSION_GPU_LIMIT=1`). The zero-touch `ldndrc-join` TUI binary (Bubble Tea, spec in `docs/host-joiner-tui-spec.md`) is a **proposal** — `join-cluster.sh` remains the current path.
+Built incrementally across 43 checkpoints (`local_dev_docs/`); `docs/roadmap.md` is the done-vs-remaining map. Live on K3s with the demo stand-in image; production sessions use the full Jazzy/Harmonic workspace image with GPU (`SESSION_GPU_LIMIT=1`). The zero-touch `ldndrc-join` TUI binary (Bubble Tea, spec in `docs/host-joiner-tui-spec.md`) is a **proposal** — `join-cluster.sh` remains the current path.
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before your first change. It covers setup, the verification matrix, conventions, and what will not be merged. The standalone docs site is maintained separately at [GITGUYX8/LDNDRC_web](https://github.com/GITGUYX8/LDNDRC_web), with the same material as a guided concept map and a `Verify` command on every topic.
