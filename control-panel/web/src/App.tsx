@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { LoginPage } from "./pages/Login";
 import { LaunchPage } from "./pages/Launch";
 import { AdminPage } from "./pages/Admin";
@@ -21,13 +21,6 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 export function App() {
   const { token } = useAuth();
-  const { pathname } = useLocation();
-
-  // Matte is the global backdrop; the launch route swaps in the logo plate.
-  useEffect(() => {
-    document.body.dataset.route = pathname.startsWith("/launch") ? "launch" : "app";
-  }, [pathname]);
-
   return (
     <Routes>
       <Route

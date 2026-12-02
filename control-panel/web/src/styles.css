@@ -47,11 +47,6 @@ body {
   font-size: 15px;
   line-height: 1.5;
 }
-/* Launch owns the logo plate; every other surface keeps the matte. */
-body[data-route="launch"] {
-  background-image: url("./assets/logo-bg.webp");
-}
-
 .mono { font-family: var(--font-mono); }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
