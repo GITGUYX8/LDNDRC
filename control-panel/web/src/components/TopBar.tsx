@@ -3,6 +3,7 @@ import { useAuth } from "../auth";
 import { useElapsed } from "../hooks";
 import type { Session } from "../api";
 import type { View } from "../hooks";
+import mark from "../assets/mark.png";
 
 const VIEWS: { view: View; num: string; label: string; title: string }[] = [
   { view: "code", num: "1", label: "Code", title: "Workspace 1: code-server" },
@@ -26,7 +27,7 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar__left">
         <span className="brand" aria-label="LDNDRC home">
-          <Link to="/launch"><span className="brand__mark" aria-hidden="true">◆</span> LDNDRC</Link>
+          <Link to="/launch"><img className="brand__mark" src={mark} alt="" aria-hidden="true" /> LDNDRC</Link>
         </span>
         <nav className="topbar__nav" aria-label="Primary navigation">
           <NavLink to="/launch">Workspace</NavLink>
