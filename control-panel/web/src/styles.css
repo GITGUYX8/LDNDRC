@@ -154,6 +154,16 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   border-radius: var(--radius);
   padding: 2rem;
 }
+/* The emblem anchors the launch status panel: right-shifted, screen-blended
+   so only its grey strokes lift off the panel black. */
+.launch .panel {
+  background-color: var(--panel);
+  background-image: url("./assets/emblem.webp");
+  background-repeat: no-repeat;
+  background-position: right center;
+  background-size: cover;
+  background-blend-mode: screen;
+}
 .panel--hero { text-align: center; padding: 3rem 2rem; }
 .panel--error { border-color: var(--danger); }
 .row { display: flex; gap: 0.75rem; align-items: center; margin-top: 1.5rem; flex-wrap: wrap; }
