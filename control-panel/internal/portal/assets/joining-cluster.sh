@@ -17,8 +17,17 @@
 #      script has no way to approve itself).
 #   5. Approved Hosts are offered the K3s agent install (needs sudo +
 #      internet for get.k3s.io — override K3S_INSTALL_URL for a local
-#      mirror). All approved laptops are switched to the cluster
-#      Wi-Fi when possible (nmcli), else given manual instructions.
+#      mirror). Before the agent starts, the panel's LAN registry is
+#      written into /etc/rancher/k3s/registries.yaml (docker.io mirror).
+#   6. Approved Hosts pre-pull the session image from the LAN registry
+#      while still on the onboarding Wi-Fi. The panel decides what to
+#      pull (image + registry URL) and when the host's turn is
+#      (can_pull / queue_position, IMAGE_PULL_CONCURRENCY slots), so a
+#      classroom queues instead of stampeding the airtime. Decompress
+#      happens inside containerd — the student never handles a file.
+#      Best-effort: an older panel or no registry skips this cleanly.
+#   7. All approved laptops are switched to the cluster Wi-Fi when
+#      possible (nmcli), else given manual instructions.
 #
 # Network access itself is controlled by the gateway/cluster router —
 # approval in the panel is the paperwork, not the firewall.
@@ -34,11 +43,15 @@
 #   CLUSTER_SSID    cluster Wi-Fi network to switch to after approval
 #   ENROLL_TIMEOUT  seconds to wait for approval (default 600)
 #   K3S_INSTALL_URL k3s installer (default https://get.k3s.io)
+#   IMAGE_PULL_TIMEOUT  max seconds for the session image pull (default 3600)
+#   IMAGE_PULL_WAIT     max seconds to wait for a pull slot (default 1800)
 # Testing on one machine (see test-join.sh): TEST_CPU TEST_RAM TEST_GPU
 # TEST_HOSTNAME (different fingerprint → separate join request)
 set -euo pipefail
 
 TAG="[joining-cluster]"
+
+JOINED=0   # set to 1 once the K3s agent is installed
 
 log() { printf '%s %s\n' "$TAG" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
@@ -236,16 +249,117 @@ join_k3s() {
     fi
     printf '%s Join the K3s cluster as a compute Host now? [y/N] ' "$TAG" >&2
     if [ -t 0 ] && read -r answer && printf '%s' "$answer" | grep -qi '^y'; then
+        write_registries_yaml
         log "Installing K3s agent from ${K3S_INSTALL_URL:-https://get.k3s.io} (needs sudo)…"
         if [ "$(id -u)" -eq 0 ]; then
             curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
         else
             curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | sudo -E K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
         fi
+        JOINED=1
         log "K3s agent installed — the instructor console will show this laptop as joined."
     else
         log "Skipped cluster join. Re-run this script later, or use the ldndrc-join tool."
     fi
+}
+
+# --- LAN registry: mirror config + queued image pre-pull -----------------
+# The panel tells the host what to pull (image + registry) and when its
+# turn is. Everything here is best-effort: an older panel (fields absent)
+# or a missing registry degrades to the old behavior, never a hard stop.
+
+write_registries_yaml() {
+    # Must exist BEFORE the agent's first start — k3s only reads it at boot.
+    local reg_url
+    reg_url=$(json_str "$POLL_BODY" registry)
+    [ -n "$reg_url" ] || return 0
+    if printf 'mirrors:\n  docker.io:\n    endpoint:\n      - "%s"\n' "$reg_url" \
+        | sudo tee /etc/rancher/k3s/registries.yaml >/dev/null 2>&1; then
+        log "Registry mirror configured: docker.io -> $reg_url"
+    else
+        log "Could not write /etc/rancher/k3s/registries.yaml — the image will pull over the internet, or fail without the registry."
+        return 0
+    fi
+    # Re-run on an already-joined laptop: the agent must restart to read it.
+    if sudo systemctl is-active --quiet k3s-agent 2>/dev/null; then
+        log "K3s agent already running — restarting it to pick up the registry mirror…"
+        sudo systemctl restart k3s-agent 2>/dev/null \
+            || log "Restart failed — run manually: sudo systemctl restart k3s-agent"
+    fi
+}
+
+wait_pull_slot() {
+    # Blocks until the panel grants a pull slot (can_pull) or the wait
+    # budget runs out. No can_pull field (older panel) passes straight
+    # through so the pull is attempted anyway.
+    local deadline=$((SECONDS + ${IMAGE_PULL_WAIT:-1800})) resp code body can pos
+    deadline=$(( deadline > 60 ? deadline : 60 ))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if ! resp=$(curl -sS -m 10 -w '\n%{http_code}' "$PANEL_URL/api/nodes/$NODE_ID" 2>/dev/null); then
+            sleep 5
+            continue
+        fi
+        code=$(printf '%s\n' "$resp" | tail -n 1)
+        body=$(printf '%s\n' "$resp" | sed '$d')
+        [ "$code" = 200 ] || { sleep 5; continue; }
+        can=$(json_str "$body" can_pull)
+        case "$can" in
+            "") log "Panel has no pull queue yet — attempting the pull anyway."; return 0 ;;
+            true) return 0 ;;
+            false)
+                pos=$(json_str "$body" queue_position)
+                log "Image pull queue busy — waiting for a slot (position ${pos:-?})…"
+                sleep 10
+                ;;
+        esac
+    done
+    log "Waited ${IMAGE_PULL_WAIT}s for a pull slot — attempting the pull anyway."
+}
+
+report_pull() {
+    curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
+        -d "{\"event\":\"$1\"}" \
+        "$PANEL_URL/api/nodes/$NODE_ID/pull-status" >/dev/null 2>&1 || true
+}
+
+pre_pull() {
+    [ "$JOINED" -eq 1 ] || { log "Not joined to the cluster — skipping image pre-pull."; return 0; }
+    local image reg_url waited
+    image=$(json_str "$POLL_BODY" image)
+    reg_url=$(json_str "$POLL_BODY" registry)
+    if [ -z "$image" ] || [ -z "$reg_url" ]; then
+        log "No image/registry announced by the panel — skipping pre-pull (the image can be pulled later)."
+        return 0
+    fi
+    log "Session image to cache: $image (from $reg_url)"
+    wait_pull_slot
+    report_pull started
+    # containerd comes up with the agent; give it a minute.
+    waited=0
+    while [ ! -S /run/k3s/containerd/containerd.sock ] && [ "$waited" -lt 60 ]; do
+        sleep 5
+        waited=$((waited + 5))
+    done
+    if [ ! -S /run/k3s/containerd/containerd.sock ]; then
+        log "containerd socket not found — cannot pre-pull now; the first session will pull instead."
+        report_pull failed
+        return 0
+    fi
+    log "Pulling $image — the big download (~2.4 GB compressed); progress appears below. Decompression is automatic."
+    pull_ok=0
+    if command -v timeout >/dev/null 2>&1; then
+        sudo timeout "${IMAGE_PULL_TIMEOUT:-3600}" k3s crictl pull "$image" && pull_ok=1
+    else
+        sudo k3s crictl pull "$image" && pull_ok=1
+    fi
+    if [ "$pull_ok" -eq 1 ]; then
+        report_pull done
+        log "Image cached on this laptop — sessions start without downloading."
+    else
+        report_pull failed
+        log "Image pull failed or timed out — re-run this script later, or let the first session pull it."
+    fi
+    return 0
 }
 
 # --- Switch to the cluster network --------------------------------------
@@ -298,6 +412,10 @@ main() {
 
     if [ "$IS_HOST" -eq 1 ]; then
         join_k3s
+        # Pre-pull while still on the onboarding Wi-Fi — the master's
+        # registry address is guaranteed reachable here; the cluster
+        # network may be a different subnet.
+        pre_pull
     fi
     switch_wifi || true
 
