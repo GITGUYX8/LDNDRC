@@ -47,6 +47,7 @@ export interface NodeInfo {
   gpu: string;
   status: string;
   node_name: string;
+  pull_state?: string;
 }
 
 export interface DeviceInfo {
@@ -164,6 +165,7 @@ export interface JoinNode {
   reason?: string;
   requested_at: string;
   approved_at?: string;
+  pull_state?: string;
 }
 
 export function listNodes(): Promise<{ nodes: JoinNode[] }> {

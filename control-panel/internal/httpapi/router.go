@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -302,6 +303,12 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 		joinKey := os.Getenv("JOIN_KEY")
 		autoApprove := os.Getenv("AUTO_APPROVE") == "true"
 		joinURL := os.Getenv("K3S_JOIN_URL")
+		sessionImage := os.Getenv("SESSION_IMAGE")
+		if sessionImage == "" {
+			sessionImage = sessions.DefaultSessionImage
+		}
+		registryURL := os.Getenv("IMAGE_REGISTRY_URL")
+		pullConcurrency := envPullConcurrency()
 
 		mux.HandleFunc("POST /api/nodes/register", func(w http.ResponseWriter, r *http.Request) {
 			var req struct {
@@ -363,6 +370,30 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join service unavailable"})
 					return
 				}
+				// LAN registry pre-pull turn info. A host may pull when a
+				// slot is free or when it is already pulling (idempotent
+				// re-polls); queue_position counts the active pullers.
+				pullers := nodeStore.FreshPullers()
+				otherPullers := 0
+				ownPull := false
+				for _, id := range pullers {
+					if id == node.ID {
+						ownPull = true
+					} else {
+						otherPullers++
+					}
+				}
+				canPull := ownPull || otherPullers < pullConcurrency
+				queuePosition := 0
+				if !canPull {
+					queuePosition = len(pullers)
+				}
+				pullFields := map[string]any{
+					"image":          sessionImage,
+					"registry":       registryURL,
+					"can_pull":       canPull,
+					"queue_position": queuePosition,
+				}
 				if node.TokenID == "" {
 					token, tokenID, err := minter.MintToken(r.Context(), node.NodeName, "ldndrc-"+node.ID)
 					if err != nil {
@@ -377,13 +408,21 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 						writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join URL not configured"})
 						return
 					}
-					writeJSON(w, http.StatusOK, map[string]any{
+					resp := map[string]any{
 						"status": node.Status, "k3s_url": joinURL,
 						"k3s_token": token, "node_name": node.NodeName,
-					})
+					}
+					for k, v := range pullFields {
+						resp[k] = v
+					}
+					writeJSON(w, http.StatusOK, resp)
 					return
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"status": node.Status})
+				resp := map[string]any{"status": node.Status}
+				for k, v := range pullFields {
+					resp[k] = v
+				}
+				writeJSON(w, http.StatusOK, resp)
 			default:
 				writeJSON(w, http.StatusOK, map[string]any{"status": node.Status, "reason": node.Reason})
 			}
@@ -447,6 +486,34 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 			}
 			writeJSON(w, http.StatusCreated, map[string]string{"status": "received"})
 		})
+
+		// LAN registry pre-pull progress from the joining laptop. Auth is
+		// knowledge of the node id (same model as the poll + diagnostics
+		// endpoints); no JWT, since the host has not joined the cluster yet.
+		mux.HandleFunc("POST /api/nodes/{id}/pull-status", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Event string `json:"event"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
+				return
+			}
+			node, err := nodeStore.MarkPull(r.PathValue("id"), req.Event)
+			if err != nil {
+				if err == nodes.ErrNotFound {
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+					return
+				}
+				if err == nodes.ErrInvalidPullEvent {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+				log.Printf("pull status save failed: %v", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save failed"})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "pull": string(node.PullState)})
+		})
 	}
 
 	if portalH != nil {
@@ -474,6 +541,24 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 	mux.HandleFunc("GET /", SPAHandler().ServeHTTP)
 
 	return logRequests(guardCSRF(authSvc, mux))
+}
+
+// envPullConcurrency is how many hosts may pull the session image at once.
+// Defaults to 2; invalid values fall back to the default and values below
+// 1 are clamped to 1 so the queue can always make progress.
+func envPullConcurrency() int {
+	raw := os.Getenv("IMAGE_PULL_CONCURRENCY")
+	if raw == "" {
+		return 2
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 2
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
 }
 
 func writeNodeError(w http.ResponseWriter, err error) {

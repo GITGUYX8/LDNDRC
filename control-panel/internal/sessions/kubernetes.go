@@ -29,6 +29,12 @@ type KubernetesProvisioner struct {
 	gpuLimit    string
 }
 
+// DefaultSessionImage is the fallback when SESSION_IMAGE is unset. Both the
+// in-cluster provisioner and the onboarding poll response (the image a
+// joining host is told to pre-pull) must agree on it.
+const DefaultSessionImage = "ldndrc/ros2-gz:jazzy-harmonic-workspace"
+
+
 func NewKubernetesProvisioner(config *rest.Config, namespace, image string) (*KubernetesProvisioner, error) {
 	client, err := dynamic.NewForConfig(config)
 	if err != nil {

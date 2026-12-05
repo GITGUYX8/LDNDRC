@@ -75,7 +75,7 @@ func main() {
 		}
 		image := os.Getenv("SESSION_IMAGE")
 		if image == "" {
-			image = "ldndrc/ros2-gz:jazzy-harmonic-workspace"
+			image = sessions.DefaultSessionImage
 		}
 		provisioner, err := sessions.NewInClusterProvisioner(namespace, image)
 		if err != nil {

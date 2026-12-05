@@ -127,3 +127,112 @@ func TestPersistenceRoundTrip(t *testing.T) {
 		t.Fatalf("reload = %#v, %v", got, err)
 	}
 }
+
+func TestMarkPullLifecycle(t *testing.T) {
+	s := testStore(t)
+	n, _, err := s.Register("laptop-a", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(n.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	started, err := s.MarkPull(n.ID, PullEventStarted)
+	if err != nil || started.PullState != PullPulling || started.PullAt.IsZero() {
+		t.Fatalf("started = %#v, %v", started, err)
+	}
+	firstAt := started.PullAt
+
+	// A repeated "started" report refreshes the timestamp so a slow pull
+	// keeps its slot.
+	time.Sleep(2 * time.Millisecond)
+	restarted, err := s.MarkPull(n.ID, PullEventStarted)
+	if err != nil || restarted.PullState != PullPulling || !restarted.PullAt.After(firstAt) {
+		t.Fatalf("restarted = %#v, %v (want PullAt after %v)", restarted, err, firstAt)
+	}
+
+	done, err := s.MarkPull(n.ID, PullEventDone)
+	if err != nil || done.PullState != PullWarm {
+		t.Fatalf("done = %#v, %v", done, err)
+	}
+	failed, err := s.MarkPull(n.ID, PullEventFailed)
+	if err != nil || failed.PullState != PullFailed {
+		t.Fatalf("failed = %#v, %v", failed, err)
+	}
+
+	if _, err := s.MarkPull(n.ID, "bogus"); err != ErrInvalidPullEvent {
+		t.Fatalf("invalid event err = %v, want %v", err, ErrInvalidPullEvent)
+	}
+	if _, err := s.MarkPull("doesnotexist", PullEventStarted); err != ErrNotFound {
+		t.Fatalf("unknown id err = %v, want %v", err, ErrNotFound)
+	}
+}
+
+func TestFreshPullersStaleness(t *testing.T) {
+	s := testStore(t)
+	a, _, _ := s.Register("laptop-a", "linux", "amd64", 12, 32, "")
+	b, _, _ := s.Register("laptop-b", "linux", "amd64", 12, 32, "")
+	pending, _, _ := s.Register("laptop-c", "linux", "amd64", 12, 32, "")
+	for _, id := range []string{a.ID, b.ID} {
+		if _, err := s.Approve(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{a.ID, b.ID, pending.ID} {
+		if _, err := s.MarkPull(id, PullEventStarted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only approved nodes hold slots: the pending reporter is ignored.
+	if got := s.FreshPullers(); len(got) != 2 {
+		t.Fatalf("fresh pullers = %v, want 2 approved nodes", got)
+	}
+
+	// Age node a past the staleness window: its slot frees up.
+	s.mu.Lock()
+	s.nodes[a.ID].PullAt = time.Now().UTC().Add(-PullStaleAfter - time.Minute)
+	s.mu.Unlock()
+	got := s.FreshPullers()
+	if len(got) != 1 || got[0] != b.ID {
+		t.Fatalf("fresh pullers after staleness = %v, want [%s]", got, b.ID)
+	}
+
+	// A completed pull no longer holds a slot.
+	if _, err := s.MarkPull(b.ID, PullEventDone); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.FreshPullers(); len(got) != 0 {
+		t.Fatalf("fresh pullers after done = %v, want none", got)
+	}
+}
+
+func TestPullStatePersistenceRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodes.json")
+	s, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := s.Register("laptop-a", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkPull(n.ID, PullEventStarted); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reloaded.Get(n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PullState != PullPulling || got.PullAt.IsZero() {
+		t.Fatalf("reloaded pull state = %#v, want pulling with timestamp", got)
+	}
+}

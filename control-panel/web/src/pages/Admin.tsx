@@ -28,6 +28,30 @@ function nodeStatusClass(s: NodeStatus): string {
   }
 }
 
+function pullStatusClass(state: string): string {
+  switch (state) {
+    case "warm":
+      return "status--ok";
+    case "failed":
+      return "status--bad";
+    default:
+      return "status--busy";
+  }
+}
+
+function pullStatusLabel(state: string): string {
+  switch (state) {
+    case "pulling":
+      return "image: pulling";
+    case "warm":
+      return "image: ready";
+    case "failed":
+      return "image: pull failed";
+    default:
+      return `image: ${state}`;
+  }
+}
+
 function sessionStatusClass(s: Session["status"]): string {
   switch (s) {
     case "ready":
@@ -143,6 +167,12 @@ function NodeCard({
       <p className={`status ${nodeStatusClass(node.status)}`}>
         <span className="status__dot" aria-hidden="true" /> {node.status}
       </p>
+      {node.pull_state && (
+        <p className={`status ${pullStatusClass(node.pull_state)}`}>
+          <span className="status__dot" aria-hidden="true" />{" "}
+          {pullStatusLabel(node.pull_state)}
+        </p>
+      )}
       <h2 className="mono small">{node.hostname}</h2>
       <dl className="facts">
         <div>

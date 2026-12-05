@@ -46,6 +46,22 @@ func postNodeJSON(t *testing.T, handler http.Handler, method, path, token, body 
 	return recorder
 }
 
+func registerNode(t *testing.T, handler http.Handler, hostname string) string {
+	t.Helper()
+	reg := postNodeJSON(t, handler, http.MethodPost, "/api/nodes/register", "",
+		fmt.Sprintf(`{"hostname":%q,"os":"linux","arch":"amd64","cpu":12,"ram_gb":32}`, hostname))
+	if reg.Code != http.StatusCreated {
+		t.Fatalf("register %s status = %d: %s", hostname, reg.Code, reg.Body.String())
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(reg.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	return body.ID
+}
+
 func TestNodesRegisterApprovePollFlow(t *testing.T) {
 	t.Setenv("K3S_JOIN_URL", "https://master:6443")
 	minter := &fakeMinter{}
@@ -157,5 +173,126 @@ func TestNodesDenyAndUnknown(t *testing.T) {
 	missing := postNodeJSON(t, handler, http.MethodGet, "/api/nodes/doesnotexist", "", "")
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("unknown id status = %d, want 404", missing.Code)
+	}
+}
+
+func TestNodesPullStatusLifecycle(t *testing.T) {
+	handler, _ := nodesHandler(t, &fakeMinter{})
+	id := registerNode(t, handler, "laptop-pull")
+
+	missing := postNodeJSON(t, handler, http.MethodPost,
+		"/api/nodes/doesnotexist/pull-status", "", `{"event":"started"}`)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("unknown id status = %d, want 404", missing.Code)
+	}
+	badEvent := postNodeJSON(t, handler, http.MethodPost,
+		"/api/nodes/"+id+"/pull-status", "", `{"event":"bogus"}`)
+	if badEvent.Code != http.StatusBadRequest {
+		t.Fatalf("invalid event status = %d, want 400", badEvent.Code)
+	}
+	badBody := postNodeJSON(t, handler, http.MethodPost,
+		"/api/nodes/"+id+"/pull-status", "", `not json`)
+	if badBody.Code != http.StatusBadRequest {
+		t.Fatalf("invalid body status = %d, want 400", badBody.Code)
+	}
+
+	for _, tc := range []struct{ event, want string }{
+		{"started", "pulling"},
+		{"started", "pulling"}, // repeated started refreshes, stays pulling
+		{"done", "warm"},
+		{"failed", "failed"},
+	} {
+		res := postNodeJSON(t, handler, http.MethodPost,
+			"/api/nodes/"+id+"/pull-status", "", fmt.Sprintf(`{"event":%q}`, tc.event))
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s status = %d: %s", tc.event, res.Code, res.Body.String())
+		}
+		var body struct {
+			ID   string `json:"id"`
+			Pull string `json:"pull"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.ID != id || body.Pull != tc.want {
+			t.Fatalf("%s response = %#v, want pull %q", tc.event, body, tc.want)
+		}
+	}
+}
+
+func TestNodesPullQueueConcurrency(t *testing.T) {
+	t.Setenv("K3S_JOIN_URL", "https://master:6443")
+	t.Setenv("SESSION_IMAGE", "ldndrc/ros2-gz:test")
+	t.Setenv("IMAGE_REGISTRY_URL", "http://192.168.4.1:5000")
+	t.Setenv("IMAGE_PULL_CONCURRENCY", "2")
+
+	handler, _ := nodesHandler(t, &fakeMinter{})
+	authService := auth.NewService([]byte("test-secret"), time.Hour)
+	operator := issueTestToken(t, authService, "operator")
+
+	ids := make([]string, 0, 3)
+	for _, host := range []string{"laptop-q1", "laptop-q2", "laptop-q3"} {
+		id := registerNode(t, handler, host)
+		approve := postNodeJSON(t, handler, http.MethodPost, "/api/nodes/"+id+"/approve", operator, "{}")
+		if approve.Code != http.StatusOK {
+			t.Fatalf("approve %s status = %d: %s", host, approve.Code, approve.Body.String())
+		}
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:2] {
+		res := postNodeJSON(t, handler, http.MethodPost,
+			"/api/nodes/"+id+"/pull-status", "", `{"event":"started"}`)
+		if res.Code != http.StatusOK {
+			t.Fatalf("pull start status = %d: %s", res.Code, res.Body.String())
+		}
+	}
+
+	type pollBody struct {
+		Status        string `json:"status"`
+		Image         string `json:"image"`
+		Registry      string `json:"registry"`
+		CanPull       bool   `json:"can_pull"`
+		QueuePosition int    `json:"queue_position"`
+		K3sToken      string `json:"k3s_token"`
+	}
+	poll := func(id string) pollBody {
+		t.Helper()
+		res := postNodeJSON(t, handler, http.MethodGet, "/api/nodes/"+id, "", "")
+		if res.Code != http.StatusOK {
+			t.Fatalf("poll %s status = %d: %s", id, res.Code, res.Body.String())
+		}
+		var body pollBody
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+
+	// Two slots are held by the first two hosts, so a third approved
+	// node waits behind both of them.
+	third := poll(ids[2])
+	if third.Status != "approved" || third.Image != "ldndrc/ros2-gz:test" ||
+		third.Registry != "http://192.168.4.1:5000" ||
+		third.CanPull || third.QueuePosition != 2 {
+		t.Fatalf("third node poll = %#v, want queued at position 2", third)
+	}
+
+	// A host that is already pulling may keep pulling, on both the
+	// first-mint branch and the already-minted branch.
+	first := poll(ids[0])
+	if first.K3sToken == "" {
+		t.Fatalf("first poll must mint a token: %#v", first)
+	}
+	if !first.CanPull || first.QueuePosition != 0 ||
+		first.Image != "ldndrc/ros2-gz:test" || first.Registry != "http://192.168.4.1:5000" {
+		t.Fatalf("own-pulling node poll = %#v", first)
+	}
+	firstAgain := poll(ids[0])
+	if firstAgain.K3sToken != "" {
+		t.Fatalf("second poll must not re-mint: %#v", firstAgain)
+	}
+	if !firstAgain.CanPull || firstAgain.QueuePosition != 0 ||
+		firstAgain.Image != "ldndrc/ros2-gz:test" {
+		t.Fatalf("already-minted node poll = %#v", firstAgain)
 	}
 }

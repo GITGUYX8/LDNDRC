@@ -35,6 +35,29 @@ const (
 // installer, short enough to limit replay value.
 const TokenTTL = 15 * time.Minute
 
+// PullState tracks the LAN registry image pre-pull reported by a joining
+// host. The zero value means the host has not reported anything yet.
+type PullState string
+
+const (
+	PullPulling PullState = "pulling"
+	PullWarm    PullState = "warm"
+	PullFailed  PullState = "failed"
+)
+
+// Pull events accepted by MarkPull (the wire values of the pull-status API).
+const (
+	PullEventStarted = "started"
+	PullEventDone    = "done"
+	PullEventFailed  = "failed"
+)
+
+// PullStaleAfter is how long a "pulling" report stays active. A host that
+// stops reporting (crashed installer, closed laptop) must not hold a slot
+// forever, so stale pullers no longer count and effectively re-enter the
+// queue. Exposed as a var so tests can shorten it.
+var PullStaleAfter = 30 * time.Minute
+
 // Node is one laptop's join request.
 type Node struct {
 	ID         string    `json:"id"`
@@ -51,12 +74,15 @@ type Node struct {
 	ApprovedAt time.Time `json:"approved_at,omitempty"`
 	TokenID    string    `json:"token_id,omitempty"`
 	MintedAt   time.Time `json:"minted_at,omitempty"`
+	PullState  PullState `json:"pull_state,omitempty"`
+	PullAt     time.Time `json:"pull_at,omitempty"`
 }
 
 var (
-	ErrNotFound      = errors.New("node not found")
-	ErrInvalidStatus = errors.New("invalid node status transition")
-	ErrInvalidInput  = errors.New("hostname, cpu and ram_gb are required")
+	ErrNotFound         = errors.New("node not found")
+	ErrInvalidStatus    = errors.New("invalid node status transition")
+	ErrInvalidInput     = errors.New("hostname, cpu and ram_gb are required")
+	ErrInvalidPullEvent = errors.New("invalid pull event")
 )
 
 // Store persists join requests as a JSON file with atomic writes.
@@ -208,6 +234,55 @@ func (s *Store) MarkJoined(id string) error {
 	}
 	n.Status = StatusJoined
 	return s.saveLocked()
+}
+
+// MarkPull records a pull-status report from the joining host. "started"
+// moves the node into the active queue (repeating it refreshes the
+// timestamp so a stalled pull keeps its slot); "done" marks the image
+// warm; "failed" records a failed pull. Only IDs are stored — the actual
+// progress lives on the host.
+func (s *Store) MarkPull(id, event string) (Node, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return Node{}, ErrNotFound
+	}
+	switch event {
+	case PullEventStarted:
+		n.PullState = PullPulling
+		n.PullAt = time.Now().UTC()
+	case PullEventDone:
+		n.PullState = PullWarm
+	case PullEventFailed:
+		n.PullState = PullFailed
+	default:
+		return Node{}, ErrInvalidPullEvent
+	}
+	return *n, s.saveLocked()
+}
+
+// FreshPullers returns the IDs of approved nodes holding an active pull
+// slot. Stale "pulling" reports (older than PullStaleAfter) are ignored so
+// abandoned pulls free their concurrency slot.
+func (s *Store) FreshPullers() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now().UTC()
+	out := make([]string, 0, len(s.nodes))
+	for id, n := range s.nodes {
+		if n.freshPulling(now) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (n *Node) freshPulling(now time.Time) bool {
+	return n.Status == StatusApproved &&
+		n.PullState == PullPulling &&
+		!n.PullAt.IsZero() &&
+		now.Sub(n.PullAt) <= PullStaleAfter
 }
 
 // ExpireIfElapsed moves approved+minted records past the token TTL to
