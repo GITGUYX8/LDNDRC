@@ -292,8 +292,8 @@ A 5s in-cluster watcher labels Ready nodes `role=host` and marks them `joined`. 
 | `SESSION_HOME_STORAGE` | `5Gi` | Home PVC size per session |
 | `SESSION_GPU_LIMIT` | `1` | `nvidia.com/gpu` per session (`0` = schedule without GPU, for demos) |
 | `NODES_DB` | `/var/lib/ldndrc/nodes.json` | Onboarding DB (emptyDir in demo; a PVC later) |
-| `K3S_JOIN_URL` | — (required for onboarding) | Master's reachable address, e.g. `https://192.168.1.50:6443` |
-| `IMAGE_REGISTRY_URL` | — (optional) | LAN image registry (e.g. `http://192.168.4.1:5000`); when set, approved Hosts pre-pull the session image from it during onboarding — publish it with `scripts/registry-up.sh` |
+| `K3S_JOIN_URL` | auto | Master's reachable address — auto-derived from the current LAN address at startup (`discovery.LANIP`); set only to pin a non-default value |
+| `IMAGE_REGISTRY_URL` | auto | LAN image registry — auto-derived (`http://<lan-ip>:5000`); when set, approved Hosts pre-pull the session image from it during onboarding — publish it with `scripts/registry-up.sh` |
 | `IMAGE_PULL_CONCURRENCY` | `2` | Max Hosts pre-pulling the image at once (pull-slot queue) |
 | `COOKIE_DOMAIN` | `.ros-platform.local` | Cookie shared across all four subdomains |
 | `GATEWAY_HOST_SUFFIX` | `ros-platform.local` | Host suffix the gateway routes on |
@@ -345,7 +345,7 @@ Gateway errors are plain and diagnosable: `401` = log in first, `404` = no activ
 | Session stuck `provisioning`, gateway `503` | Deployment has no available replica yet | `kubectl -n ldndrc describe pod <session-pod>`, read events |
 | Gateway `401` on tool hosts | Missing/expired cookie | Log in again at `control.ros-platform.local` |
 | Gateway `502` | Session Service unreachable | Check the session pod is `Running`; `DELETE` + recreate the session |
-| Node poll `503 join URL not configured` | `K3S_JOIN_URL` unset | Set it to the master's reachable `https://<ip>:6443` and redeploy |
+| Node poll `503 join URL not configured` | `K3S_JOIN_URL` unset and LAN address undetectable | Set it explicitly to the master's reachable `https://<ip>:6443` and redeploy (normally auto-derived) |
 | Port-forward dies after a rollout | Forward was tied to the old pod | Re-run the `port-forward` commands |
 | `kubectl` tries `localhost:8080` | No cluster context | `k3d cluster list`; recreate if missing |
 | Gazebo viewer stays blank | No scene data or bridge down | World needs `SceneBroadcaster`; check `supervisorctl status` + `/tmp/gazebo-web.err.log` in the pod; confirm `:9002` is proxied |

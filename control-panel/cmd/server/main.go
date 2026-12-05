@@ -137,6 +137,22 @@ func main() {
 			defer adv.Shutdown()
 		}
 	}
+	// K3S_JOIN_URL / IMAGE_REGISTRY_URL default to the master's CURRENT
+	// LAN address, resolved from the routing table at startup — DHCP
+	// drift (CP-42) broke hardcoded values on every lease change. An
+	// explicit env value still wins.
+	if lanIP := discovery.LANIP(); lanIP != "" {
+		if os.Getenv("K3S_JOIN_URL") == "" {
+			os.Setenv("K3S_JOIN_URL", "https://"+lanIP+":6443")
+			log.Printf("K3S_JOIN_URL auto-derived from LAN address %s", lanIP)
+		}
+		if os.Getenv("IMAGE_REGISTRY_URL") == "" {
+			os.Setenv("IMAGE_REGISTRY_URL", "http://"+lanIP+":5000")
+			log.Printf("IMAGE_REGISTRY_URL auto-derived from LAN address %s", lanIP)
+		}
+	} else {
+		log.Print("lanResolver: LAN address unknown — set K3S_JOIN_URL/IMAGE_REGISTRY_URL explicitly for onboarding")
+	}
 	apiHandler := httpapi.NewRouterWithNodes(authSvc, sessionStore, nodeStore, minter, portalH,
 		sessionStore, clusterLens, ipIndex)
 	gatewayHandler := gateway.NewSessionHandler(authSvc, sessionStore, apiHandler)
