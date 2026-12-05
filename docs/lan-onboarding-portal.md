@@ -72,6 +72,25 @@ Both mirror `join-cluster.sh`'s hardware gate (≥8 cores, ≥16 GB, NVIDIA ⇒ 
   `K3S_INSTALL_URL`, default `https://get.k3s.io`). Guests stop after approval —
   browser-only. Windows laptops always enroll as Guests (k3s agents are Linux-only).
 
+### Image pre-pull (LAN registry, Linux Hosts only)
+
+When the panel has `IMAGE_REGISTRY_URL` set — publish the image once with
+`scripts/registry-up.sh` on the master — an approved Host, after the agent install and
+*before* the Wi-Fi switch:
+
+1. Writes `docker.io -> <IMAGE_REGISTRY_URL>` into `/etc/rancher/k3s/registries.yaml`
+   (before the agent's first start; re-runs restart `k3s-agent` to pick it up).
+2. Waits for a pull slot. The approved poll carries `image`, `registry`, `can_pull` and
+   `queue_position`; `IMAGE_PULL_CONCURRENCY` (default 2) Hosts pull at once so the
+   shared Wi-Fi airtime queues instead of stampeding.
+3. Reports `started` / `done` / `failed` to `POST /api/nodes/{id}/pull-status` (the
+   Instructor console shows the host as *image: pulling / ready / failed*), then runs
+   `k3s crictl pull <image>` — layer-resumable, decompression inside containerd, one
+   visible progress bar, no student-facing files.
+
+All steps are best-effort: a panel without the fields (registry not configured) simply
+skips the pre-pull and the first session pulls as before.
+
 The status the script displays comes exclusively from the panel — a client cannot
 assert its own approval, and actual network access is enforced by the gateway, not by
 the script or the UI.

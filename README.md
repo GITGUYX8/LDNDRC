@@ -198,9 +198,13 @@ bash joining-cluster.sh      # registers + waits for instructor approval
 The script registers the laptop (idempotent — safe to re-run), polls until the
 instructor allows or denies it in the Instructor console, then tries to switch Wi-Fi to
 the cluster network (manual instructions as fallback). Approved Hosts are offered the
-K3s agent install. The counter on the portal updates live; only *served* downloads are
-counted — details and the gateway-enforcement follow-up contract live in
-`docs/lan-onboarding-portal.md`.
+K3s agent install. When the panel has `IMAGE_REGISTRY_URL` set (registry published via
+`scripts/registry-up.sh`), the Host also writes the `docker.io` mirror into
+`/etc/rancher/k3s/registries.yaml` and pre-pulls the ~2.4 GB session image from the LAN
+before the Wi-Fi switch — queued by the panel (`IMAGE_PULL_CONCURRENCY` slots at a
+time), decompressed inside containerd, no files handled by the student. The counter on
+the portal updates live; only *served* downloads are counted — details and the
+gateway-enforcement follow-up contract live in `docs/lan-onboarding-portal.md`.
 
 To make the network *actually* feel captive (OS "sign in to network" prompt), run the
 onboarding-AP harness — it starts the panel + redirect trap and prints the three root
@@ -289,6 +293,8 @@ A 5s in-cluster watcher labels Ready nodes `role=host` and marks them `joined`. 
 | `SESSION_GPU_LIMIT` | `1` | `nvidia.com/gpu` per session (`0` = schedule without GPU, for demos) |
 | `NODES_DB` | `/var/lib/ldndrc/nodes.json` | Onboarding DB (emptyDir in demo; a PVC later) |
 | `K3S_JOIN_URL` | — (required for onboarding) | Master's reachable address, e.g. `https://192.168.1.50:6443` |
+| `IMAGE_REGISTRY_URL` | — (optional) | LAN image registry (e.g. `http://192.168.4.1:5000`); when set, approved Hosts pre-pull the session image from it during onboarding — publish it with `scripts/registry-up.sh` |
+| `IMAGE_PULL_CONCURRENCY` | `2` | Max Hosts pre-pulling the image at once (pull-slot queue) |
 | `COOKIE_DOMAIN` | `.ros-platform.local` | Cookie shared across all four subdomains |
 | `GATEWAY_HOST_SUFFIX` | `ros-platform.local` | Host suffix the gateway routes on |
 | `JOIN_KEY` | — (optional) | Pre-shared key laptops must send to register |
