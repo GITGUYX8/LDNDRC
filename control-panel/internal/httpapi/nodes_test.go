@@ -117,8 +117,10 @@ func TestNodesRegisterApprovePollFlow(t *testing.T) {
 	if err := json.NewDecoder(again.Body).Decode(&againBody); err != nil {
 		t.Fatal(err)
 	}
-	if againBody.K3sToken != "" || minter.calls != 1 {
-		t.Fatalf("token must be issued once: %#v calls=%d", againBody, minter.calls)
+	// Re-polls serve the stored token — a laptop that missed the minting
+	// response joins without fresh approval — but the minter must run once.
+	if againBody.K3sToken != pollBody.K3sToken || minter.calls != 1 {
+		t.Fatalf("re-poll must serve the stored token unchanged: %#v calls=%d", againBody, minter.calls)
 	}
 }
 
@@ -288,8 +290,10 @@ func TestNodesPullQueueConcurrency(t *testing.T) {
 		t.Fatalf("own-pulling node poll = %#v", first)
 	}
 	firstAgain := poll(ids[0])
-	if firstAgain.K3sToken != "" {
-		t.Fatalf("second poll must not re-mint: %#v", firstAgain)
+	// The already-minted branch serves the STORED token (no re-mint), so a
+	// laptop that missed the minting response can still join on re-run.
+	if firstAgain.K3sToken != first.K3sToken {
+		t.Fatalf("second poll must serve the stored token, got %#v want %#v", firstAgain.K3sToken, first.K3sToken)
 	}
 	if !firstAgain.CanPull || firstAgain.QueuePosition != 0 ||
 		firstAgain.Image != "ldndrc/ros2-gz:test" {

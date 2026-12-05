@@ -91,7 +91,7 @@ func TestExpiryAndReapproval(t *testing.T) {
 	if _, err := s.Approve(n.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkMinted(n.ID, "abc123"); err != nil {
+	if err := s.MarkMinted(n.ID, "abc123", "K10ca::abc.secret"); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := s.ExpireIfElapsed(n.ID, time.Now().Add(TokenTTL+time.Minute))

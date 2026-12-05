@@ -96,10 +96,26 @@ spec:
               value: /var/lib/ldndrc/downloads.json
             # Public K3s join URL handed to approved laptops. Must match
             # the master's current LAN address — this laptop's DHCP lease
-            # drifts (CP-42: .37 → .65 → .42); a router DHCP reservation
-            # is the standing fix.
+            # drifts (CP-42: .37 → .65 → .42 → .12); a router DHCP
+            # reservation is the standing fix. Update on drift, or better,
+            # reserve the address on the router.
             - name: K3S_JOIN_URL
-              value: "https://192.168.1.42:6443"
+              value: "https://192.168.1.12:6443"
+            # In-cluster client-go dials the service VIP (10.43.0.1:443),
+            # which is dead from the host network while the nftables/
+            # onboarding rig is around ("no route to host" — seen live
+            # 2026-12-06). hostNetwork pod → 127.0.0.1 is the node's own
+            # apiserver; the SA token + CA mounts are unaffected.
+            - name: KUBERNETES_SERVICE_HOST
+              value: "127.0.0.1"
+            - name: KUBERNETES_SERVICE_PORT
+              value: "6443"
+            # LAN registry (scripts/registry-up.sh) announced to approved
+            # Hosts so they pre-pull the session image during onboarding.
+            # Must be an address reachable at pull time — the onboarding
+            # Wi-Fi address (192.168.4.1) once the hotspot is up.
+            - name: IMAGE_REGISTRY_URL
+              value: "http://192.168.1.12:5000"
             # Real master value: the pod runs on the host network (see
             # control-panel-hostnetwork-patch.yaml) so LAN multicast is
             # reachable and announcements escape to joining laptops.

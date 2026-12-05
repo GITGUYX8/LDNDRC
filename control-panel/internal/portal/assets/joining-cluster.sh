@@ -223,7 +223,7 @@ wait_approval() {
                         log "APPROVED — but the panel cannot mint a join token yet (join service not configured). The instructor should check K3S_JOIN_URL."
                         return 0
                         ;;
-                    *) sleep 5 ;;
+                    *) log "Panel: HTTP $code ($(json_str "$POLL_BODY" error)) — retrying…"; sleep 5 ;;
                 esac
                 ;;
         esac

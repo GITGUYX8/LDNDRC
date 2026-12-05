@@ -370,6 +370,10 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join service unavailable"})
 					return
 				}
+				if joinURL == "" {
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join URL not configured"})
+					return
+				}
 				// LAN registry pre-pull turn info. A host may pull when a
 				// slot is free or when it is already pulling (idempotent
 				// re-polls); queue_position counts the active pullers.
@@ -394,31 +398,29 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 					"can_pull":       canPull,
 					"queue_position": queuePosition,
 				}
-				if node.TokenID == "" {
-					token, tokenID, err := minter.MintToken(r.Context(), node.NodeName, "ldndrc-"+node.ID)
+				// Serve the stored token while it is fresh; mint a new one
+				// otherwise. Re-polls after the minting response was missed
+				// (script re-run, killed terminal, rate-limited poll) must
+				// still yield join credentials — a fresh random token is
+				// created only when the stored one is gone or past its TTL.
+				token := node.Token
+				if node.TokenID == "" || token == "" || node.MintedAt.IsZero() ||
+					time.Now().After(node.MintedAt.Add(nodes.TokenTTL)) {
+					minted, tokenID, err := minter.MintToken(r.Context(), node.NodeName, "ldndrc-"+node.ID)
 					if err != nil {
 						log.Printf("token mint failed for %s: %v", node.NodeName, err)
 						writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "token mint failed"})
 						return
 					}
-					if err := nodeStore.MarkMinted(node.ID, tokenID); err != nil {
+					if err := nodeStore.MarkMinted(node.ID, tokenID, minted); err != nil {
 						log.Printf("mark minted failed for %s: %v", node.ID, err)
 					}
-					if joinURL == "" {
-						writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join URL not configured"})
-						return
-					}
-					resp := map[string]any{
-						"status": node.Status, "k3s_url": joinURL,
-						"k3s_token": token, "node_name": node.NodeName,
-					}
-					for k, v := range pullFields {
-						resp[k] = v
-					}
-					writeJSON(w, http.StatusOK, resp)
-					return
+					token = minted
 				}
-				resp := map[string]any{"status": node.Status}
+				resp := map[string]any{
+					"status": node.Status, "k3s_url": joinURL,
+					"k3s_token": token, "node_name": node.NodeName,
+				}
 				for k, v := range pullFields {
 					resp[k] = v
 				}

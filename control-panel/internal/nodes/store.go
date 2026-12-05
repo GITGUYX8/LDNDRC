@@ -73,6 +73,12 @@ type Node struct {
 	Requested  time.Time `json:"requested_at"`
 	ApprovedAt time.Time `json:"approved_at,omitempty"`
 	TokenID    string    `json:"token_id,omitempty"`
+	// Token is the minted join credential. It stays inside the store
+	// (json:"-") so it never leaks into admin listings; the poll endpoint
+	// serves it explicitly so a laptop that missed the minting response
+	// (script killed, timeout, rate-limit) can re-run without fresh
+	// approval, and it is overwritten on each re-mint.
+	Token      string    `json:"-"`
 	MintedAt   time.Time `json:"minted_at,omitempty"`
 	PullState  PullState `json:"pull_state,omitempty"`
 	PullAt     time.Time `json:"pull_at,omitempty"`
@@ -187,6 +193,7 @@ func (s *Store) Approve(id string) (Node, error) {
 	n.Status = StatusApproved
 	n.ApprovedAt = time.Now().UTC()
 	n.TokenID = ""
+	n.Token = ""
 	n.MintedAt = time.Time{}
 	n.Reason = ""
 	return *n, s.saveLocked()
@@ -208,8 +215,9 @@ func (s *Store) Deny(id, reason string) (Node, error) {
 	return *n, s.saveLocked()
 }
 
-// MarkMinted records that a token was issued (token itself not stored).
-func (s *Store) MarkMinted(id, tokenID string) error {
+// MarkMinted records that a token was issued, storing the credential so
+// later approved polls can serve it without re-minting (TTL-guarded).
+func (s *Store) MarkMinted(id, tokenID, token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n, ok := s.nodes[id]
@@ -217,6 +225,7 @@ func (s *Store) MarkMinted(id, tokenID string) error {
 		return ErrNotFound
 	}
 	n.TokenID = tokenID
+	n.Token = token
 	n.MintedAt = time.Now().UTC()
 	return s.saveLocked()
 }
