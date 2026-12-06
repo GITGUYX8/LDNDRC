@@ -75,7 +75,10 @@ json_str() {
         fi
     fi
     line=$(printf '%s' "$json" | tr ',{}' '\n\n ' | tr -d '"' | grep -E "^${key}:" | head -n 1 || true)
-    [ -n "$line" ] && printf '%s\n' "$line" | cut -d: -f2-
+    # Trim trailing whitespace: the key may be the LAST one in the flat JSON
+    # (Go sorts map keys alphabetically), and the closing brace becomes a
+    # trailing space — "approved " never matched "approved)" (seen live).
+    [ -n "$line" ] && printf '%s\n' "$line" | cut -d: -f2- | sed 's/[[:space:]]*$//'
     return 0
 }
 
