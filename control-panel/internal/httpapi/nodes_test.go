@@ -300,3 +300,44 @@ func TestNodesPullQueueConcurrency(t *testing.T) {
 		t.Fatalf("already-minted node poll = %#v", firstAgain)
 	}
 }
+
+func TestNodesJoinedPollCarriesPullFields(t *testing.T) {
+	t.Setenv("K3S_JOIN_URL", "https://master:6443")
+	t.Setenv("SESSION_IMAGE", "ldndrc/ros2-gz:test")
+	t.Setenv("IMAGE_REGISTRY_URL", "http://192.168.4.1:5000")
+
+	handler, store := nodesHandler(t, &fakeMinter{})
+	id := registerNode(t, handler, "laptop-rejoin")
+	if _, err := store.Approve(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkMinted(id, "tok1", "K10fake::tok.secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkJoined(id); err != nil {
+		t.Fatal(err)
+	}
+
+	res := postNodeJSON(t, handler, http.MethodGet, "/api/nodes/"+id, "", "")
+	if res.Code != http.StatusOK {
+		t.Fatalf("joined poll status = %d: %s", res.Code, res.Body.String())
+	}
+	var body struct {
+		Status        string `json:"status"`
+		Image         string `json:"image"`
+		Registry      string `json:"registry"`
+		CanPull       bool   `json:"can_pull"`
+		QueuePosition int    `json:"queue_position"`
+		K3sToken      string `json:"k3s_token"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "joined" || body.Image != "ldndrc/ros2-gz:test" ||
+		body.Registry != "http://192.168.4.1:5000" || !body.CanPull {
+		t.Fatalf("joined poll = %#v, want status joined + pull fields", body)
+	}
+	if body.K3sToken != "" {
+		t.Fatalf("joined poll must not mint a token: %#v", body)
+	}
+}

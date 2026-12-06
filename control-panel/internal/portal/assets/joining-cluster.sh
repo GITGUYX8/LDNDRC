@@ -242,6 +242,15 @@ join_k3s() {
     # The approving poll carries k3s_url + k3s_token once the panel
     # mints them (server-side; the script never fabricates them).
     local k3s_url k3s_token node_name answer
+    # Already joined (re-run on a joined laptop): no token payload comes
+    # with the joined response — but the image may still be missing (a
+    # failed pre-pull), so fix the mirror and let pre_pull retry.
+    if [ "$(json_str "$POLL_BODY" status)" = joined ]; then
+        log "Already joined as a Host — ensuring the registry mirror and image cache…"
+        write_registries_yaml
+        JOINED=1
+        return 0
+    fi
     k3s_url=$(json_str "$POLL_BODY" k3s_url)
     k3s_token=$(json_str "$POLL_BODY" k3s_token)
     # The panel watches for its own node name (ldndrc-<id>) before it can
@@ -275,9 +284,12 @@ join_k3s() {
 
 write_registries_yaml() {
     # Must exist BEFORE the agent's first start — k3s only reads it at boot.
+    # /etc/rancher/k3s does not exist on a fresh laptop (the k3s installer
+    # creates it later), so create it — tee cannot (seen live 2026-12-06).
     local reg_url
     reg_url=$(json_str "$POLL_BODY" registry)
     [ -n "$reg_url" ] || return 0
+    sudo mkdir -p /etc/rancher/k3s 2>/dev/null || true
     if printf 'mirrors:\n  docker.io:\n    endpoint:\n      - "%s"\n' "$reg_url" \
         | sudo tee /etc/rancher/k3s/registries.yaml >/dev/null 2>&1; then
         log "Registry mirror configured: docker.io -> $reg_url"

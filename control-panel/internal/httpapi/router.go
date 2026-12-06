@@ -377,21 +377,7 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				// LAN registry pre-pull turn info. A host may pull when a
 				// slot is free or when it is already pulling (idempotent
 				// re-polls); queue_position counts the active pullers.
-				pullers := nodeStore.FreshPullers()
-				otherPullers := 0
-				ownPull := false
-				for _, id := range pullers {
-					if id == node.ID {
-						ownPull = true
-					} else {
-						otherPullers++
-					}
-				}
-				canPull := ownPull || otherPullers < pullConcurrency
-				queuePosition := 0
-				if !canPull {
-					queuePosition = len(pullers)
-				}
+				canPull, queuePosition := pullGate(node.ID, nodeStore, pullConcurrency)
 				pullFields := map[string]any{
 					"image":          sessionImage,
 					"registry":       registryURL,
@@ -426,7 +412,19 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				}
 				writeJSON(w, http.StatusOK, resp)
 			default:
-				writeJSON(w, http.StatusOK, map[string]any{"status": node.Status, "reason": node.Reason})
+				resp := map[string]any{"status": node.Status, "reason": node.Reason}
+				// Joined nodes re-running the join script still need the
+				// pre-pull fields (image/registry/can_pull) — the image
+				// may be missing after a failed pull, and the retry path
+				// goes through this response.
+				if node.Status == nodes.StatusJoined {
+					canPull, queuePosition := pullGate(node.ID, nodeStore, pullConcurrency)
+					resp["image"] = sessionImage
+					resp["registry"] = registryURL
+					resp["can_pull"] = canPull
+					resp["queue_position"] = queuePosition
+				}
+				writeJSON(w, http.StatusOK, resp)
 			}
 		})
 
@@ -543,6 +541,28 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 	mux.HandleFunc("GET /", SPAHandler().ServeHTTP)
 
 	return logRequests(guardCSRF(authSvc, mux))
+}
+
+// pullGate computes the pre-pull turn info for a node: a host may pull when
+// a slot is free or when it is already pulling (idempotent re-polls);
+// queue_position counts the active pullers.
+func pullGate(nodeID string, nodeStore *nodes.Store, pullConcurrency int) (bool, int) {
+	pullers := nodeStore.FreshPullers()
+	otherPullers := 0
+	ownPull := false
+	for _, id := range pullers {
+		if id == nodeID {
+			ownPull = true
+		} else {
+			otherPullers++
+		}
+	}
+	canPull := ownPull || otherPullers < pullConcurrency
+	queuePosition := 0
+	if !canPull {
+		queuePosition = len(pullers)
+	}
+	return canPull, queuePosition
 }
 
 // envPullConcurrency is how many hosts may pull the session image at once.
