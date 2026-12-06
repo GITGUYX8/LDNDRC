@@ -362,12 +362,22 @@ pre_pull() {
         report_pull failed
         return 0
     fi
-    log "Pulling $image — the big download (~2.4 GB compressed); progress appears below. Decompression is automatic."
+    log "Pulling $image — no progress bar (crictl is silent); the Instructor console badge shows 'image: pulling'. Expect minutes over Wi-Fi."
     pull_ok=0
     if command -v timeout >/dev/null 2>&1; then
-        sudo timeout "${IMAGE_PULL_TIMEOUT:-3600}" k3s crictl pull "$image" && pull_ok=1
+        sudo timeout "${IMAGE_PULL_TIMEOUT:-3600}" k3s crictl pull "$image" &
     else
-        sudo k3s crictl pull "$image" && pull_ok=1
+        sudo k3s crictl pull "$image" &
+    fi
+    pull_pid=$!
+    elapsed=0
+    while kill -0 "$pull_pid" 2>/dev/null; do
+        sleep 30
+        elapsed=$((elapsed + 30))
+        log "still pulling… ${elapsed}s elapsed"
+    done
+    if wait "$pull_pid"; then
+        pull_ok=1
     fi
     if [ "$pull_ok" -eq 1 ]; then
         report_pull done
