@@ -52,6 +52,8 @@ set -euo pipefail
 TAG="[joining-cluster]"
 
 JOINED=0   # set to 1 once the K3s agent is installed
+# Defaults for env the user may not set (set -u makes bare references fatal).
+ENROLL_TIMEOUT="${ENROLL_TIMEOUT:-600}"
 
 log() { printf '%s %s\n' "$TAG" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
