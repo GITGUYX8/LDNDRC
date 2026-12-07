@@ -125,6 +125,8 @@ export function AdminPage() {
   const [downloads, setDownloads] = useState<DownloadStats | undefined>(
     undefined,
   );
+  const [scriptPulses, setScriptPulses] = useState(0);
+  const lastDownloads = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyNode, setBusyNode] = useState("");
@@ -159,6 +161,12 @@ export function AdminPage() {
       ]);
       setNodes(n);
       setSessions(s);
+      // A served-download increase means the master just handed out the
+      // joining script — the map pulses the master ring.
+      if (lastDownloads.current != null && d && d.total > lastDownloads.current) {
+        setScriptPulses((p) => p + 1);
+      }
+      lastDownloads.current = d?.total ?? null;
       setDownloads(d);
       setError("");
     } catch (err) {
@@ -437,6 +445,7 @@ export function AdminPage() {
           <AdmitMap
             nodes={nodes}
             sessions={sessions}
+            scriptPulses={scriptPulses}
             busyId={busyNode}
             denyFor={denyFor}
             denyReason={denyReason}

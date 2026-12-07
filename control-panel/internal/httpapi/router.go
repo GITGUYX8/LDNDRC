@@ -534,13 +534,14 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 		// endpoints); no JWT, since the host has not joined the cluster yet.
 		mux.HandleFunc("POST /api/nodes/{id}/pull-status", func(w http.ResponseWriter, r *http.Request) {
 			var req struct {
-				Event string `json:"event"`
+				Event    string `json:"event"`
+				Progress int    `json:"progress"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
 				return
 			}
-			node, err := nodeStore.MarkPull(r.PathValue("id"), req.Event)
+			node, err := nodeStore.MarkPull(r.PathValue("id"), req.Event, req.Progress)
 			if err != nil {
 				if err == nodes.ErrNotFound {
 					writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})

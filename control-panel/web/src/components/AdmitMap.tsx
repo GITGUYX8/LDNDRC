@@ -46,6 +46,59 @@ function statusColor(status: JoinNode["status"]): string {
   }
 }
 
+/**
+ * Onboarding-phase descriptor: drives the chip's status ring and the HUD
+ * strip — the live story of what is happening in the cluster.
+ */
+function phase(
+  node: JoinNode,
+): {
+  word: string;
+  color: string;
+  ring: "pulse" | "sweep" | "progress" | "comet" | "flash" | "steady" | "grey";
+  progress?: number;
+} {
+  const pulling = node.pull_state === "pulling";
+  const known = (node.pull_progress ?? 0) > 0 && (node.pull_progress ?? 0) < 100;
+  switch (node.status) {
+    case "pending":
+      return { word: "waiting for approval", color: SIG.pending, ring: "pulse" };
+    case "expired":
+      return { word: "request expired", color: SIG.pending, ring: "pulse" };
+    case "approved":
+      return {
+        word: pulling
+          ? known
+            ? `pulling image ${node.pull_progress}%`
+            : "pulling image…"
+          : "credentials sent — waiting for the laptop",
+        color: pulling ? SIG.ok : "var(--ink)",
+        ring: pulling ? (known ? "progress" : "comet") : "sweep",
+        progress: pulling ? node.pull_progress : undefined,
+      };
+    case "joined":
+      if (pulling) {
+        return {
+          word: known ? `pulling image ${node.pull_progress}%` : "pulling image…",
+          color: SIG.ok,
+          ring: known ? "progress" : "comet",
+          progress: node.pull_progress,
+        };
+      }
+      if (node.pull_state === "failed") {
+        return { word: "image pull failed", color: SIG.reject, ring: "flash" };
+      }
+      return {
+        word:
+          node.pull_state === "warm" ? "image warm — ready" : "on the cluster",
+        color: SIG.ok,
+        ring: "steady",
+      };
+    case "denied":
+      return { word: "denied — cannot join", color: SIG.reject, ring: "grey" };
+  }
+}
+
 function statusWord(status: JoinNode["status"]): string {
   switch (status) {
     case "pending":
@@ -369,6 +422,7 @@ function NodeCard({
 export function AdmitMap({
   nodes,
   sessions,
+  scriptPulses = 0,
   busyId,
   denyFor,
   denyReason,
@@ -386,6 +440,8 @@ export function AdmitMap({
   nodes: JoinNode[];
   sessions: Session[];
   busyId: string;
+  /** Increments each time the portal serves another enrollment script. */
+  scriptPulses?: number;
   denyFor: string;
   denyReason: string;
   selectedId: string;
@@ -487,6 +543,45 @@ export function AdmitMap({
   }
   const masterServed = servedBy.get("__master__") ?? [];
 
+  // "Script handed out": the portal served another enrollment download —
+  // pulse an arc sweep around the master ring for a moment.
+  const [scriptPulsing, setScriptPulsing] = useState(false);
+  useEffect(() => {
+    if (scriptPulses <= 0) return;
+    setScriptPulsing(true);
+    const t = window.setTimeout(() => setScriptPulsing(false), 2600);
+    return () => window.clearTimeout(t);
+  }, [scriptPulses]);
+
+  // HUD: the live onboarding story, most active first.
+  const hud = ordered
+    .map((n) => ({ node: n, phase: phase(n) }))
+    .filter(({ node, phase: ph }) => {
+      if (node.status === "joined" && node.pull_state === "") return false;
+      return (
+        actionable(node.status) ||
+        node.pull_state !== "" ||
+        node.status === "approved" ||
+        node.status === "denied"
+      );
+    })
+    .sort((a, b) => {
+      const rank = (ph: string) =>
+        ph === "progress" || ph === "comet"
+          ? 0
+          : ph === "pulse"
+            ? 1
+            : ph === "sweep"
+              ? 2
+              : ph === "flash"
+                ? 3
+                : ph === "steady"
+                  ? 4
+                  : 5;
+      return rank(a.phase.ring) - rank(b.phase.ring);
+    })
+    .slice(0, 4);
+
   return (
     <div
       ref={viewportRef}
@@ -533,6 +628,21 @@ export function AdmitMap({
         <div className="admitmap__hub" style={{ left: HUB.x, top: HUB.y }}>
           <span className="admitmap__ring">
             <MasterRing nodes={nodes} />
+            {scriptPulsing && (
+              <svg className="admitmap__ring-pulse" viewBox="0 0 128 128" aria-hidden="true">
+                <circle
+                  cx="64"
+                  cy="64"
+                  r="50"
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray="70 244"
+                  transform="rotate(-90 64 64)"
+                />
+              </svg>
+            )}
             <span className="admitmap__ring-label">
               <span className="admitmap__name">cluster master</span>
               <span className="admitmap__caption mono">
@@ -731,6 +841,68 @@ export function AdmitMap({
                 onClick={() => onSelect(open ? "" : node.id)}
               >
                 <span className="admitmap__glyph">
+                  {(() => {
+                    const ph = phase(node);
+                    if (ph.ring === "steady" || ph.ring === "grey" || ph.ring === "pulse") return null;
+                    const r = 27;
+                    const c = 2 * Math.PI * r;
+                    if (ph.ring === "progress" && ph.progress != null) {
+                      const f = ph.progress / 100;
+                      return (
+                        <svg
+                          className="admitmap__statering"
+                          viewBox="0 0 64 64"
+                          aria-hidden="true"
+                        >
+                          <circle
+                            cx="32"
+                            cy="32"
+                            r={r}
+                            fill="none"
+                            stroke="color-mix(in srgb, var(--ink) 14%, transparent)"
+                            strokeWidth="3"
+                          />
+                          <circle
+                            className="admitmap__statering-fill"
+                            cx="32"
+                            cy="32"
+                            r={r}
+                            fill="none"
+                            stroke={ph.color}
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeDasharray={`${(c * f).toFixed(1)} ${c.toFixed(1)}`}
+                            transform="rotate(-90 32 32)"
+                          />
+                        </svg>
+                      );
+                    }
+                    return (
+                      <svg
+                        className={`admitmap__statering admitmap__statering--${ph.ring}`}
+                        viewBox="0 0 64 64"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r={r}
+                          fill="none"
+                          stroke={ph.color}
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeDasharray={
+                            ph.ring === "flash"
+                              ? "18 12"
+                              : ph.ring === "sweep"
+                                ? `${(c * 0.22).toFixed(1)} ${c.toFixed(1)}`
+                                : "10 8"
+                          }
+                          transform="rotate(-90 32 32)"
+                        />
+                      </svg>
+                    );
+                  })()}
                   {guest ? <GlyphLaptop size={19} /> : <GlyphServer size={19} />}
                   {node.status === "joined" && (
                     <span className="admitmap__badge" aria-hidden="true">
@@ -787,6 +959,27 @@ export function AdmitMap({
       >
         ⌖ recenter
       </button>
+
+      {/* onboarding HUD: the live story along the bottom edge */}
+      <div className="admitmap__hud" role="status" aria-label="Onboarding activity">
+        {hud.length === 0 ? (
+          <span className="admitmap__hudline muted">
+            <span className="admitmap__hudmarker" style={{ background: "var(--line)" }} />
+            all quiet — no onboarding in flight
+          </span>
+        ) : (
+          hud.map(({ node, phase: ph }) => (
+            <span key={node.id} className="admitmap__hudline">
+              <span
+                className={`admitmap__hudmarker${ph.ring === "progress" || ph.ring === "comet" ? " admitmap__hudmarker--live" : ""}`}
+                style={{ background: ph.color }}
+              />
+              <span className="mono">{node.hostname}</span>
+              <span className="admitmap__hudword mono">{ph.word}</span>
+            </span>
+          ))
+        )}
+      </div>
       {selected && (
         <span className="sr-only" aria-live="polite">
           Selected {selected.hostname} — {statusWord(selected.status)}

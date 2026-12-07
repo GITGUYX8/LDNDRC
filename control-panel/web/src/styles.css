@@ -342,6 +342,14 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
       0 0 18px 2px color-mix(in srgb, var(--accent) 55%, transparent);
   }
 }
+@keyframes dash-down {
+  /* dashes travel hub → chip: credentials and image being pushed out */
+  to { stroke-dashoffset: -24; }
+}
+@keyframes dash-up {
+  /* dashes travel chip → hub: the join request travelling up */
+  to { stroke-dashoffset: 24; }
+}
 @keyframes wire-flow {
   to { background-position-y: 11px; }
 }
@@ -434,7 +442,13 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 .admitmap__wire--expired {
   stroke: color-mix(in srgb, var(--accent) 75%, transparent);
   stroke-width: 1.4;
-  animation: wire-flow 1.1s linear infinite;
+  animation: dash-up 1.1s linear infinite;
+}
+.admitmap__wire--approved {
+  animation: dash-down 1.6s linear infinite;
+}
+.admitmap__wire--joined {
+  animation: none;
 }
 .admitmap__wire--denied { stroke: color-mix(in srgb, var(--sig-reject) 50%, transparent); }
 .admitmap__wire--hot { stroke: var(--ink); }
@@ -529,6 +543,19 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   width: 100%;
   height: 100%;
   filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 18%, transparent));
+}
+/* "script handed out": a transient arc sweep around the master ring */
+.admitmap__ring-pulse {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: ring-sweep 2.4s var(--ease-quad) both;
+}
+@keyframes ring-sweep {
+  0% { opacity: 0; stroke-dashoffset: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; stroke-dashoffset: -314; }
 }
 .admitmap__ring-label {
   position: relative;
@@ -627,6 +654,73 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   font-size: 0.55rem;
   line-height: 1;
   border: 2px solid var(--panel);
+}
+
+/* status ring: the onboarding phase circling the chip itself */
+.admitmap__statering {
+  position: absolute;
+  inset: -9px;
+  width: calc(100% + 18px);
+  height: calc(100% + 18px);
+  overflow: visible;
+  pointer-events: none;
+}
+.admitmap__statering--progress .admitmap__statering-fill {
+  transition: stroke-dasharray 0.9s var(--ease-quad);
+}
+.admitmap__statering--comet { animation: ring-comet 1.6s linear infinite; }
+@keyframes ring-comet {
+  to { stroke-dashoffset: -46; }
+}
+.admitmap__statering--sweep { animation: ring-sweep-soft 2.8s var(--ease-quad) infinite; }
+@keyframes ring-sweep-soft {
+  0% { opacity: 0.25; stroke-dashoffset: 0; }
+  60% { opacity: 1; stroke-dashoffset: -27; }
+  100% { opacity: 0.25; stroke-dashoffset: -54; }
+}
+.admitmap__statering--flash { animation: ring-flash 0.9s ease-out 2, ring-hold 0.5s ease-out 1.8s both; }
+@keyframes ring-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+@keyframes ring-hold { to { opacity: 0.4; } }
+
+/* HUD: the live onboarding story along the bottom edge of the board */
+.admitmap__hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.4rem;
+  padding: 0.45rem 1rem;
+  background: color-mix(in srgb, #000 72%, transparent);
+  border-top: 1px solid var(--line-soft);
+  pointer-events: none;
+}
+.admitmap__hudline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  animation: hud-in 0.45s var(--ease-out) both;
+}
+@keyframes hud-in {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.admitmap__hudword { color: var(--muted); }
+.admitmap__hudmarker {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex: none;
+}
+.admitmap__hudmarker--live { animation: hud-blink 1.2s ease-in-out infinite; }
+@keyframes hud-blink {
+  0%, 100% { opacity: 1; box-shadow: 0 0 6px currentColor; }
+  50% { opacity: 0.35; }
 }
 
 /* hover quick actions: approve/deny icons over pending machines */
@@ -833,6 +927,12 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   .admitmap__wire--pending,
   .admitmap__wire--expired { animation: none; }
   .admitmap__node--pending .admitmap__glyph { animation: none; }
+  .admitmap__statering--comet,
+  .admitmap__statering--sweep,
+  .admitmap__statering--flash,
+  .admitmap__ring-pulse,
+  .admitmap__hudline,
+  .admitmap__hudmarker--live { animation: none; }
   .admitmap__node--pending,
   .admitmap__node--expired .admitmap__name { text-shadow: none; }
   .admitcard { transition: none; }

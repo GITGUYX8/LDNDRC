@@ -140,7 +140,7 @@ func TestMarkPullLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	started, err := s.MarkPull(n.ID, PullEventStarted)
+	started, err := s.MarkPull(n.ID, PullEventStarted, 0)
 	if err != nil || started.PullState != PullPulling || started.PullAt.IsZero() {
 		t.Fatalf("started = %#v, %v", started, err)
 	}
@@ -149,24 +149,32 @@ func TestMarkPullLifecycle(t *testing.T) {
 	// A repeated "started" report refreshes the timestamp so a slow pull
 	// keeps its slot.
 	time.Sleep(2 * time.Millisecond)
-	restarted, err := s.MarkPull(n.ID, PullEventStarted)
+	restarted, err := s.MarkPull(n.ID, PullEventStarted, 0)
 	if err != nil || restarted.PullState != PullPulling || !restarted.PullAt.After(firstAt) {
 		t.Fatalf("restarted = %#v, %v (want PullAt after %v)", restarted, err, firstAt)
 	}
 
-	done, err := s.MarkPull(n.ID, PullEventDone)
+	done, err := s.MarkPull(n.ID, PullEventDone, 0)
 	if err != nil || done.PullState != PullWarm {
 		t.Fatalf("done = %#v, %v", done, err)
 	}
-	failed, err := s.MarkPull(n.ID, PullEventFailed)
+	failed, err := s.MarkPull(n.ID, PullEventFailed, 0)
 	if err != nil || failed.PullState != PullFailed {
 		t.Fatalf("failed = %#v, %v", failed, err)
 	}
 
-	if _, err := s.MarkPull(n.ID, "bogus"); err != ErrInvalidPullEvent {
+	progress, err := s.MarkPull(n.ID, PullEventProgress, 43)
+	if err != nil || progress.PullState != PullPulling || progress.PullProgress != 43 {
+		t.Fatalf("progress = %#v, %v", progress, err)
+	}
+	if _, err := s.MarkPull(n.ID, PullEventProgress, 101); err == nil {
+		t.Fatal("progress 101 must be rejected")
+	}
+
+	if _, err := s.MarkPull(n.ID, "bogus", 0); err != ErrInvalidPullEvent {
 		t.Fatalf("invalid event err = %v, want %v", err, ErrInvalidPullEvent)
 	}
-	if _, err := s.MarkPull("doesnotexist", PullEventStarted); err != ErrNotFound {
+	if _, err := s.MarkPull("doesnotexist", PullEventStarted, 0); err != ErrNotFound {
 		t.Fatalf("unknown id err = %v, want %v", err, ErrNotFound)
 	}
 }
@@ -182,7 +190,7 @@ func TestFreshPullersStaleness(t *testing.T) {
 		}
 	}
 	for _, id := range []string{a.ID, b.ID, pending.ID} {
-		if _, err := s.MarkPull(id, PullEventStarted); err != nil {
+		if _, err := s.MarkPull(id, PullEventStarted, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,7 +209,7 @@ func TestFreshPullersStaleness(t *testing.T) {
 	}
 
 	// A completed pull no longer holds a slot.
-	if _, err := s.MarkPull(b.ID, PullEventDone); err != nil {
+	if _, err := s.MarkPull(b.ID, PullEventDone, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.FreshPullers(); len(got) != 0 {
@@ -222,7 +230,7 @@ func TestPullStatePersistenceRoundTrip(t *testing.T) {
 	if _, err := s.Approve(n.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkPull(n.ID, PullEventStarted); err != nil {
+	if _, err := s.MarkPull(n.ID, PullEventStarted, 0); err != nil {
 		t.Fatal(err)
 	}
 

@@ -251,6 +251,15 @@ join_k3s() {
         JOINED=1
         return 0
     fi
+    # Rejected as host but admitted as a guest: the poll carries role=guest
+    # and deliberately NO k3s credentials. Confirm the admission so the
+    # console shows the machine joined, and stop before any k3s install.
+    if [ "$(json_str "$POLL_BODY" role)" = guest ]; then
+        log "Admitted as a GUEST (browser-only) — the host role was not granted."
+        curl -sS -m 10 -X POST "$PANEL_URL/api/nodes/$NODE_ID/confirm-join" >/dev/null 2>&1 || true
+        log "You are on the cluster as a Guest — open the control panel in your browser."
+        return 0
+    fi
     k3s_url=$(json_str "$POLL_BODY" k3s_url)
     k3s_token=$(json_str "$POLL_BODY" k3s_token)
     # The panel watches for its own node name (ldndrc-<id>) before it can
@@ -335,7 +344,7 @@ wait_pull_slot() {
 
 report_pull() {
     curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
-        -d "{\"event\":\"$1\"}" \
+        -d "{\"event\":\"$1\",\"progress\":${2:-0}}" \
         "$PANEL_URL/api/nodes/$NODE_ID/pull-status" >/dev/null 2>&1 || true
 }
 
@@ -362,19 +371,42 @@ pre_pull() {
         report_pull failed
         return 0
     fi
-    log "Pulling $image — no progress bar (crictl is silent); the Instructor console badge shows 'image: pulling'. Expect minutes over Wi-Fi."
+    log "Pulling $image — the Instructor console shows live progress. Expect minutes over Wi-Fi."
     pull_ok=0
+    # ctr (unlike crictl) prints per-layer progress we can parse, so the
+    # console's progress ring can fill while the image transfers.
+    pull_log="${TMPDIR:-/tmp}/ldndrc-pull-${NODE_ID}.log"
+    : > "$pull_log"
     if command -v timeout >/dev/null 2>&1; then
-        sudo timeout "${IMAGE_PULL_TIMEOUT:-3600}" k3s crictl pull "$image" &
+        sudo timeout "${IMAGE_PULL_TIMEOUT:-3600}" k3s ctr -n k8s.io images pull "$image" >"$pull_log" 2>&1 &
     else
-        sudo k3s crictl pull "$image" &
+        sudo k3s ctr -n k8s.io images pull "$image" >"$pull_log" 2>&1 &
     fi
     pull_pid=$!
     elapsed=0
+    reported=-1
     while kill -0 "$pull_pid" 2>/dev/null; do
-        sleep 30
-        elapsed=$((elapsed + 30))
-        log "still pulling… ${elapsed}s elapsed"
+        sleep 10
+        elapsed=$((elapsed + 10))
+        # layer-weighted progress: digests seen vs digests marked done
+        pct=$(awk '
+            /layer-sha256:|manifest-sha256:|index-sha256:/ {
+                dig = $1
+                total[dig] = 1
+                if ($0 ~ /done/) done[dig] = 1
+            }
+            END {
+                t = 0; d = 0
+                for (k in total) { t++; if (k in done) d++ }
+                if (t > 0) printf "%d", (100 * d) / t
+            }' "$pull_log")
+        if [ -n "$pct" ] && [ "$pct" != "$reported" ]; then
+            reported=$pct
+            report_pull progress "$pct"
+            log "pulling… ${pct}% of layers cached (${elapsed}s)"
+        else
+            log "still pulling… ${elapsed}s elapsed"
+        fi
     done
     if wait "$pull_pid"; then
         pull_ok=1

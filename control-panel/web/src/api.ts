@@ -168,6 +168,8 @@ export interface JoinNode {
   requested_at: string;
   approved_at?: string;
   pull_state?: string;
+  /** Image-transfer fraction 0-100 the joining script parsed; 0 = unknown. */
+  pull_progress?: number;
 }
 
 export function listNodes(): Promise<{ nodes: JoinNode[] }> {

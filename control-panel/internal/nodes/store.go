@@ -47,9 +47,10 @@ const (
 
 // Pull events accepted by MarkPull (the wire values of the pull-status API).
 const (
-	PullEventStarted = "started"
-	PullEventDone    = "done"
-	PullEventFailed  = "failed"
+	PullEventStarted   = "started"
+	PullEventProgress  = "progress"
+	PullEventDone      = "done"
+	PullEventFailed    = "failed"
 )
 
 // PullStaleAfter is how long a "pulling" report stays active. A host that
@@ -102,6 +103,9 @@ type Node struct {
 	MintedAt  time.Time `json:"minted_at,omitempty"`
 	PullState PullState `json:"pull_state,omitempty"`
 	PullAt    time.Time `json:"pull_at,omitempty"`
+	// PullProgress is the image-transfer fraction (0-100) the joining
+	// script parsed from the pull output; 0 when unknown (indeterminate).
+	PullProgress int `json:"pull_progress,omitempty"`
 }
 
 var (
@@ -294,9 +298,10 @@ func (s *Store) MarkJoined(id string) error {
 // MarkPull records a pull-status report from the joining host. "started"
 // moves the node into the active queue (repeating it refreshes the
 // timestamp so a stalled pull keeps its slot); "done" marks the image
-// warm; "failed" records a failed pull. Only IDs are stored — the actual
-// progress lives on the host.
-func (s *Store) MarkPull(id, event string) (Node, error) {
+// warm; "failed" records a failed pull; "progress" carries the transfer
+// fraction (0-100) the joining script parsed from the pull output — the
+// console rings it around the node while the image is in flight.
+func (s *Store) MarkPull(id, event string, progress int) (Node, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n, ok := s.nodes[id]
@@ -307,10 +312,19 @@ func (s *Store) MarkPull(id, event string) (Node, error) {
 	case PullEventStarted:
 		n.PullState = PullPulling
 		n.PullAt = time.Now().UTC()
+	case PullEventProgress:
+		if progress < 0 || progress > 100 {
+			return Node{}, ErrInvalidPullEvent
+		}
+		n.PullState = PullPulling
+		n.PullAt = time.Now().UTC()
+		n.PullProgress = progress
 	case PullEventDone:
 		n.PullState = PullWarm
+		n.PullProgress = 100
 	case PullEventFailed:
 		n.PullState = PullFailed
+		n.PullProgress = 0
 	default:
 		return Node{}, ErrInvalidPullEvent
 	}
