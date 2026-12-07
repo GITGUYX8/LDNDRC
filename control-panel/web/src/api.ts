@@ -161,6 +161,8 @@ export interface JoinNode {
   ram_gb: number;
   gpu: string;
   status: NodeStatus;
+  /** Granted role: hosts run the k3s agent, guests are browser-only. */
+  role?: "host" | "guest";
   node_name: string;
   reason?: string;
   requested_at: string;
@@ -174,6 +176,14 @@ export function listNodes(): Promise<{ nodes: JoinNode[] }> {
 
 export function approveNode(id: string): Promise<{ id: string; status: NodeStatus }> {
   return request(`/api/nodes/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+/** Reject downgrades the machine: it still joins, but as a guest. */
+export function rejectNode(id: string): Promise<{ id: string; status: NodeStatus; role: string }> {
+  return request(`/api/nodes/${encodeURIComponent(id)}/reject`, {
     method: "POST",
     body: "{}",
   });

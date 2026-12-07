@@ -1,7 +1,9 @@
 package nodes
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -234,5 +236,74 @@ func TestPullStatePersistenceRoundTrip(t *testing.T) {
 	}
 	if got.PullState != PullPulling || got.PullAt.IsZero() {
 		t.Fatalf("reloaded pull state = %#v, want pulling with timestamp", got)
+	}
+}
+
+func TestRequestedRoleFromHostname(t *testing.T) {
+	for hostname, want := range map[string]Role{
+		"guest2":   RoleGuest,
+		"Guest-x":  RoleGuest,
+		"laptop-a": RoleHost,
+	} {
+		if got := RequestedRole(hostname); got != want {
+			t.Fatalf("RequestedRole(%q) = %s, want %s", hostname, got, want)
+		}
+	}
+}
+
+func TestRejectAdmitsAsGuest(t *testing.T) {
+	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := s.Register("guest-x", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Reject(n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusApproved || got.Role != RoleGuest {
+		t.Fatalf("rejected node = %s/%s, want approved/guest", got.Status, got.Role)
+	}
+	// A guest poll must NOT mint k3s credentials: MarkMinted is never
+	// called for guests, so the store keeps TokenID empty.
+	if got.TokenID != "" || got.Token != "" {
+		t.Fatal("guest admission must not carry a mint")
+	}
+	// Guests confirm their admission directly.
+	if err := s.MarkJoined(n.ID); err != nil {
+		t.Fatalf("guest join confirm: %v", err)
+	}
+	final, _ := s.Get(n.ID)
+	if final.Status != StatusJoined || final.Role != RoleGuest {
+		t.Fatalf("confirmed guest = %s/%s, want joined/guest", final.Status, final.Role)
+	}
+}
+
+func TestLegacyRecordsDeriveRole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodes.json")
+	s, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, _ := s.Register("guest-9", "linux", "amd64", 12, 32, "")
+	if _, err := s.Reject(n.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Hand-rewind Role to simulate a pre-role database record.
+	raw, _ := os.ReadFile(path)
+	rewound := strings.Replace(string(raw), `"role":"guest"`, ``, 1)
+	if err := os.WriteFile(path, []byte(rewound), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := reloaded.Get(n.ID)
+	if got.Role != RoleGuest {
+		t.Fatalf("legacy record role = %q, want guest (derived from hostname)", got.Role)
 	}
 }

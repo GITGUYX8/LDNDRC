@@ -58,6 +58,25 @@ const (
 // queue. Exposed as a var so tests can shorten it.
 var PullStaleAfter = 30 * time.Minute
 
+// Role is what the machine joins as: hosts run the k3s agent (and may
+// serve session pods); guests are browser-only members. It is requested
+// at registration (hostname prefix) and granted by the operator.
+type Role string
+
+const (
+	RoleHost  Role = "host"
+	RoleGuest Role = "guest"
+)
+
+// RequestedRole derives the role a laptop is asking for from its
+// hostname prefix ("guest*" laptops enrol as guests).
+func RequestedRole(hostname string) Role {
+	if len(hostname) >= 5 && (hostname[:5] == "guest" || hostname[:5] == "Guest") {
+		return RoleGuest
+	}
+	return RoleHost
+}
+
 // Node is one laptop's join request.
 type Node struct {
 	ID         string    `json:"id"`
@@ -68,6 +87,7 @@ type Node struct {
 	RAMGB      float64   `json:"ram_gb"`
 	GPU        string    `json:"gpu"`
 	Status     Status    `json:"status"`
+	Role       Role      `json:"role,omitempty"`
 	NodeName   string    `json:"node_name"`
 	Reason     string    `json:"reason,omitempty"`
 	Requested  time.Time `json:"requested_at"`
@@ -78,10 +98,10 @@ type Node struct {
 	// serves it explicitly so a laptop that missed the minting response
 	// (script killed, timeout, rate-limit) can re-run without fresh
 	// approval, and it is overwritten on each re-mint.
-	Token      string    `json:"-"`
-	MintedAt   time.Time `json:"minted_at,omitempty"`
-	PullState  PullState `json:"pull_state,omitempty"`
-	PullAt     time.Time `json:"pull_at,omitempty"`
+	Token     string    `json:"-"`
+	MintedAt  time.Time `json:"minted_at,omitempty"`
+	PullState PullState `json:"pull_state,omitempty"`
+	PullAt    time.Time `json:"pull_at,omitempty"`
 }
 
 var (
@@ -116,6 +136,9 @@ func NewStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("parse nodes db: %w", err)
 	}
 	for id, n := range saved.Nodes {
+		if n.Role == "" {
+			n.Role = RequestedRole(n.Hostname)
+		}
 		s.nodes[id] = n
 		s.byFingerprint[fingerprint(n)] = id
 	}
@@ -143,8 +166,8 @@ func (s *Store) Register(hostname, osName, arch string, cpu int, ramGB float64, 
 	n := &Node{
 		ID: id, Hostname: hostname, OS: osName, Arch: arch,
 		CPU: cpu, RAMGB: ramGB, GPU: gpu,
-		Status: StatusPending, NodeName: "ldndrc-" + id,
-		Requested: now,
+		Status: StatusPending, Role: RequestedRole(hostname),
+		NodeName: "ldndrc-" + id, Requested: now,
 	}
 	s.nodes[id] = n
 	s.byFingerprint[fp] = id
@@ -178,8 +201,9 @@ func (s *Store) List() []Node {
 	return out
 }
 
-// Approve moves pending (or expired) requests to approved, resetting any
-// prior mint so a fresh token is issued on the next poll.
+// Approve moves pending (or expired) requests to approved, granting the
+// requested role and resetting any prior mint so a fresh token is issued
+// on the next poll.
 func (s *Store) Approve(id string) (Node, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -191,6 +215,28 @@ func (s *Store) Approve(id string) (Node, error) {
 		return Node{}, fmt.Errorf("%w: cannot approve from %s", ErrInvalidStatus, n.Status)
 	}
 	n.Status = StatusApproved
+	n.ApprovedAt = time.Now().UTC()
+	n.TokenID = ""
+	n.Token = ""
+	n.MintedAt = time.Time{}
+	n.Reason = ""
+	return *n, s.saveLocked()
+}
+
+// Reject downgrades a pending request: the machine still joins the
+// cluster, but as a guest (browser-only member) instead of a host.
+func (s *Store) Reject(id string) (Node, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return Node{}, ErrNotFound
+	}
+	if n.Status != StatusPending && n.Status != StatusExpired {
+		return Node{}, fmt.Errorf("%w: cannot reject from %s", ErrInvalidStatus, n.Status)
+	}
+	n.Status = StatusApproved
+	n.Role = RoleGuest
 	n.ApprovedAt = time.Now().UTC()
 	n.TokenID = ""
 	n.Token = ""

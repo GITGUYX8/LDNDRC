@@ -368,13 +368,10 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   --sig-guest: #ce5e32;
   --sig-reject: #8f4a37;
   position: relative;
-  height: min(560px, 66vh);
-  min-height: 380px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background:
-    radial-gradient(ellipse 46% 52% at 50% 50%, color-mix(in srgb, var(--accent) 5%, transparent), transparent),
-    var(--bg);
+  height: min(72vh, 780px);
+  min-height: 480px;
+  /* unboxed: the cluster floats on the page's own background */
+  background: transparent;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -407,12 +404,6 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   width: 1720px;
   height: 900px;
   will-change: transform;
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--ink) 8%, transparent) 1px,
-    transparent 1.4px
-  );
-  background-size: 30px 30px;
 }
 .admitmap__wires {
   position: absolute;
@@ -451,6 +442,58 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   fill: none;
   stroke: color-mix(in srgb, var(--ink) 30%, transparent);
   stroke-width: 1;
+}
+
+/* mini-rings: serving hosts act as sub-masters with their own orbit */
+.admitmap__miniring {
+  position: absolute;
+  border: 1px dashed color-mix(in srgb, var(--sig-host) 45%, transparent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.admitmap__sat {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+  animation: slot-in 0.4s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.admitmap__satdot {
+  width: 1.15rem;
+  height: 1.15rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.55rem;
+  line-height: 1;
+}
+.admitmap__satlabel {
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.52rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.admitcard .btn--guest {
+  border-color: color-mix(in srgb, var(--sig-guest) 60%, transparent);
+  color: var(--sig-guest);
+}
+.admitcard .btn--guest:hover {
+  background: var(--sig-guest);
+  border-color: var(--sig-guest);
+  color: #100501;
 }
 
 /* the master every laptop wants to reach: the segmented hub */
@@ -668,7 +711,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   top: 50%;
   left: 50%;
   z-index: 5;
-  width: 330px;
+  width: 380px;
   background: #060606;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1053,10 +1096,20 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 
 .admin {
   min-height: 100%;
-  display: flex;
-  justify-content: center;
-  padding: 2rem 1rem;
+  padding: 2rem 0 0;
 }
+.admin > .panel--wide { margin: 0 auto; }
+.admitwrap { padding: 0 0 3rem; }
+.admitwrap__head {
+  max-width: 1024px;
+  margin: 0 auto 0.8rem;
+  padding: 0 1rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.admitwrap h2 { margin: 0; }
 .panel--wide { width: min(1024px, 100%); }
 .admin__head {
   display: flex;

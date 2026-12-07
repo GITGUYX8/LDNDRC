@@ -36,6 +36,7 @@ type Fingerprint struct {
 type PollResult struct {
 	Status   string
 	Reason   string
+	Role     string `json:"role"`
 	K3sURL   string `json:"k3s_url"`
 	K3sToken string `json:"k3s_token"`
 	NodeName string `json:"node_name"`
@@ -110,6 +111,8 @@ func (c *Client) WaitApproval(ctx context.Context, id string, timeout time.Durat
 
 // WaitJoined polls until the watcher marks the node joined (Ready +
 // labeled in the cluster) or the timeout elapses.
+// WaitJoined polls every 5s until the record flips to joined (the server
+// watcher verifies the k3s node turned Ready).
 func (c *Client) WaitJoined(ctx context.Context, id string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -126,6 +129,26 @@ func (c *Client) WaitJoined(ctx context.Context, id string, timeout time.Duratio
 		case <-t.C:
 		}
 	}
+}
+
+// ConfirmJoin tells the master the guest admission was accepted on the
+// laptop. Guests never appear as k3s nodes, so the server-side watcher
+// cannot verify them — the confirmation itself flips the record to
+// joined (guests only).
+func (c *Client) ConfirmJoin(ctx context.Context, id string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/nodes/"+id+"/confirm-join", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("join confirm: status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // UploadDiagnostics posts a bundle file; the server caps it at 1MB.

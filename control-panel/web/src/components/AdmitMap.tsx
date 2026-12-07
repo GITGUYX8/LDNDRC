@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import type { JoinNode } from "../api";
+import type { JoinNode, Session } from "../api";
 import { GlyphCluster, GlyphLaptop, GlyphServer } from "./glyphs";
 
 /**
@@ -61,8 +61,14 @@ function statusWord(status: JoinNode["status"]): string {
   }
 }
 
-function isGuest(hostname: string): boolean {
-  return hostname.toLowerCase().startsWith("guest");
+/** The granted role wins; hostname prefix is the fallback for legacy records. */
+function roleOf(node: JoinNode): "host" | "guest" {
+  if (node.role === "host" || node.role === "guest") return node.role;
+  return node.hostname.toLowerCase().startsWith("guest") ? "guest" : "host";
+}
+
+function isGuest(node: JoinNode): boolean {
+  return roleOf(node) === "guest";
 }
 
 function actionable(status: JoinNode["status"]): boolean {
@@ -203,6 +209,7 @@ function NodeCard({
   denying,
   reason,
   onApprove,
+  onReject,
   onDenyStart,
   onDenyCancel,
   onReason,
@@ -214,6 +221,7 @@ function NodeCard({
   denying: boolean;
   reason: string;
   onApprove: () => void;
+  onReject: () => void;
   onDenyStart: () => void;
   onDenyCancel: () => void;
   onReason: (v: string) => void;
@@ -221,8 +229,8 @@ function NodeCard({
   onClose: () => void;
 }) {
   const canAct = actionable(node.status);
-  const guest = isGuest(node.hostname);
   const sig = statusColor(node.status);
+  const role = roleOf(node);
   return (
     <article
       className="admitcard"
@@ -231,9 +239,8 @@ function NodeCard({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="admitcard__head" style={{ "--sig": sig } as CSSProperties}>
-        {guest ? <GlyphLaptop size={15} /> : <GlyphServer size={15} />}
-        <span className="admitcard__status mono">{statusWord(node.status)}</span>
-        <span className="admitcard__roletag mono">{guest ? "guest" : "host"}</span>
+        {role === "guest" ? <GlyphLaptop size={15} /> : <GlyphServer size={15} />}        <span className="admitcard__status mono">{statusWord(node.status)}</span>
+        <span className="admitcard__roletag mono">{role}</span>
         {node.pull_state && (
           <span className="admitcard__roletag mono">
             {node.pull_state === "warm"
@@ -315,17 +322,28 @@ function NodeCard({
               disabled={busy}
               onClick={onApprove}
             >
-              Approve
+              Approve as host
             </button>
             {node.status === "pending" && (
-              <button
-                type="button"
-                className="btn btn--danger-ghost"
-                disabled={busy}
-                onClick={onDenyStart}
-              >
-                Deny…
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--guest"
+                  disabled={busy}
+                  onClick={onReject}
+                  title="Reject as host — the machine still joins, browser-only"
+                >
+                  Admit as guest
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost"
+                  disabled={busy}
+                  onClick={onDenyStart}
+                >
+                  Deny…
+                </button>
+              </>
             )}
           </div>
         ))}
@@ -350,6 +368,7 @@ function NodeCard({
 
 export function AdmitMap({
   nodes,
+  sessions,
   busyId,
   denyFor,
   denyReason,
@@ -357,6 +376,7 @@ export function AdmitMap({
   onSelect,
   onApprove,
   onQuickApprove,
+  onQuickReject,
   onQuickDeny,
   onDenyStart,
   onDenyCancel,
@@ -364,6 +384,7 @@ export function AdmitMap({
   onDeny,
 }: {
   nodes: JoinNode[];
+  sessions: Session[];
   busyId: string;
   denyFor: string;
   denyReason: string;
@@ -371,6 +392,7 @@ export function AdmitMap({
   onSelect: (id: string) => void;
   onApprove: (id: string) => void;
   onQuickApprove: (id: string) => void;
+  onQuickReject: (id: string) => void;
   onQuickDeny: (id: string) => void;
   onDenyStart: (id: string) => void;
   onDenyCancel: () => void;
@@ -451,6 +473,20 @@ export function AdmitMap({
   const placed = ordered.map((n, i) => ({ node: n, slot: slotFor(i), index: i }));
   const selected = nodes.find((n) => n.id === selectedId) ?? null;
 
+  // Who is serving: sessions grouped by the k3s node they run on. Sessions
+  // on a node the panel knows about orbit that host; anything else runs on
+  // the master itself and orbits the master ring.
+  const servedBy = new Map<string, Session[]>();
+  const knownNodes = new Set(nodes.map((n) => n.node_name));
+  for (const s of sessions) {
+    if (!s.nodeName || s.nodeName === "—") continue;
+    const key = knownNodes.has(s.nodeName) ? s.nodeName : "__master__";
+    const list = servedBy.get(key) ?? [];
+    list.push(s);
+    servedBy.set(key, list);
+  }
+  const masterServed = servedBy.get("__master__") ?? [];
+
   return (
     <div
       ref={viewportRef}
@@ -506,8 +542,76 @@ export function AdmitMap({
           </span>
         </div>
 
+        {/* satellites: sessions each machine serves, riding its orbit */}
+        {placed.map(({ node, slot }, i) => {
+          const served = servedBy.get(node.node_name) ?? [];
+          if (served.length === 0 || node.status === "denied") return null;
+          const cx = slot.x;
+          const cy = slot.y - 24;
+          const orbit = 54;
+          return served.map((s, k) => {
+            const a = ((-90 + (360 * k) / served.length) * Math.PI) / 180;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className="admitmap__sat"
+                title={`${s.username} · ${s.status} · pod on this machine`}
+                style={
+                  {
+                    left: cx + Math.cos(a) * orbit,
+                    top: cy + Math.sin(a) * orbit,
+                    "--i": i,
+                  } as CSSProperties
+                }
+              >
+                <span className="admitmap__satdot mono">
+                  {s.username.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="admitmap__satlabel mono">{s.username}</span>
+              </button>
+            );
+          });
+        })}
+        {masterServed.length > 0 && (
+          <>
+            <span
+              className="admitmap__miniring"
+              style={{
+                left: HUB.x - 105,
+                top: HUB.y - 105,
+                width: 210,
+                height: 210,
+              }}
+              aria-hidden="true"
+            />
+            {masterServed.map((s, k) => {
+              const a = ((-90 + (360 * k) / masterServed.length) * Math.PI) / 180;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="admitmap__sat"
+                  title={`${s.username} · ${s.status} · pod on the master`}
+                  style={
+                    {
+                      left: HUB.x + Math.cos(a) * 105,
+                      top: HUB.y + Math.sin(a) * 105,
+                    } as CSSProperties
+                  }
+                >
+                  <span className="admitmap__satdot mono">
+                    {s.username.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="admitmap__satlabel mono">{s.username}</span>
+                </button>
+              );
+            })}
+          </>
+        )}
+
         {placed.map(({ node, slot, index }) => {
-          const guest = isGuest(node.hostname);
+          const guest = isGuest(node);
           const open = selectedId === node.id;
           // Dossier sits beside the chip on the side pointing away from
           // the master, clamped to the visible board, and pushed clear of
@@ -524,31 +628,31 @@ export function AdmitMap({
           const visBottom = -pan.y + vp.h - 12;
           // left:50% puts the card's near edge on the chip centre; the
           // translate then offsets it by the 70px gap plus its own width.
-          let cardCenterX = slot.x + (sideRight ? 235 : -235);
+          let cardCenterX = slot.x + (sideRight ? 260 : -260);
           const wantY = Math.min(
             Math.max(slot.y, visTop + 148),
             visBottom - 148,
           );
           const cardShiftY = Math.round(wantY - slot.y);
           cardCenterX = Math.min(
-            Math.max(cardCenterX, visLeft + 175),
-            visRight - 175,
+            Math.max(cardCenterX, visLeft + 200),
+            visRight - 200,
           );
           // the ring stays readable: shove the card out of its orbit
           const overlapsRing =
             Math.abs(wantY - HUB.y) < 212 &&
-            cardCenterX > HUB.x - 240 &&
-            cardCenterX < HUB.x + 240;
+            cardCenterX > HUB.x - 270 &&
+            cardCenterX < HUB.x + 270;
           if (overlapsRing) {
             cardCenterX =
-              cardCenterX >= HUB.x ? HUB.x + 240 : HUB.x - 240;
+              cardCenterX >= HUB.x ? HUB.x + 270 : HUB.x - 270;
             cardCenterX = Math.min(
-              Math.max(cardCenterX, visLeft + 175),
-              visRight - 175,
+              Math.max(cardCenterX, visLeft + 200),
+              visRight - 200,
             );
           }
           const cardShiftX = Math.round(
-            cardCenterX - slot.x - (sideRight ? 235 : -235),
+            cardCenterX - slot.x - (sideRight ? 260 : -260),
           );
           return (
             <div
@@ -584,6 +688,20 @@ export function AdmitMap({
                     }}
                   >
                     ✓
+                  </button>
+                  <button
+                    type="button"
+                    className="admitmap__quickbtn admitmap__quickbtn--guest"
+                    title={`Reject as host — ${node.hostname} joins as guest`}
+                    aria-label={`Reject as host, admit ${node.hostname} as guest`}
+                    disabled={busyId === node.id}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickReject(node.id);
+                    }}
+                  >
+                    ⇩
                   </button>
                   <button
                     type="button"
@@ -628,14 +746,29 @@ export function AdmitMap({
                 <span className="admitmap__name">{node.hostname}</span>
                 <span className="admitmap__caption mono">
                   {guest ? "guest" : "host"} · {statusWord(node.status)}
+                  {servedBy.get(node.node_name)?.length
+                    ? ` · serving ${servedBy.get(node.node_name)!.length}`
+                    : ""}
                 </span>
               </button>
+              {servedBy.get(node.node_name)?.length ? (
+                <span
+                  className="admitmap__miniring"
+                  style={{
+                    left: "50%",
+                    top: "21px",
+                    transform: "translate(-50%, -50%)",
+                  }}
+                  aria-hidden="true"
+                />
+              ) : null}
               <NodeCard
                 node={node}
                 busy={busyId === node.id}
                 denying={denyFor === node.id}
                 reason={denyReason}
                 onApprove={() => onApprove(node.id)}
+                onReject={() => onQuickReject(node.id)}
                 onDenyStart={() => onDenyStart(node.id)}
                 onDenyCancel={onDenyCancel}
                 onReason={onReason}

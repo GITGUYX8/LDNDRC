@@ -4,6 +4,7 @@ import {
   approveNode,
   deleteSession,
   denyNode,
+  rejectNode,
   getDownloadStats,
   listNodes,
   listSessions,
@@ -216,6 +217,21 @@ export function AdminPage() {
     }
   }
 
+  // Reject as host: the machine still joins, but downgraded to a guest
+  // (browser-only member — no k3s agent, no workloads).
+  async function onReject(id: string) {
+    setBusyNode(id);
+    try {
+      await rejectNode(id);
+      push("Rejected as host — the machine joins as a guest.");
+      await refresh();
+    } catch (err) {
+      push(err instanceof Error ? err.message : "Reject failed.");
+    } finally {
+      setBusyNode("");
+    }
+  }
+
   async function onStopSession(id: string) {
     setStoppingSession(id);
     try {
@@ -398,46 +414,48 @@ export function AdminPage() {
             </div>
           )}
         </section>
-
-        <section aria-label="Host onboarding requests">
-          <div className="admin__head">
-            <h2>Hosts</h2>
-            <p className="muted small" style={{ margin: 0 }}>
-              {nodeCounts.pending
-                ? `${nodeCounts.pending} waiting for approval — click a glowing node`
-                : "drag the canvas to explore · machines ask here"}
-            </p>
-          </div>
-          {loading ? (
-            <p className="muted">Loading…</p>
-          ) : nodes.length === 0 ? (
-            <p className="muted">
-              No join requests yet. Laptops register from the join TUI; they
-              appear here as <span className="mono">pending</span> nodes on the
-              map.
-            </p>
-          ) : (
-            <AdmitMap
-              nodes={nodes}
-              busyId={busyNode}
-              denyFor={denyFor}
-              denyReason={denyReason}
-              selectedId={openNode}
-              onSelect={setOpenNode}
-              onApprove={(id) => void onApprove(id)}
-              onQuickApprove={(id) => void onApprove(id)}
-              onQuickDeny={(id) => void onQuickDeny(id)}
-              onDenyStart={setDenyFor}
-              onDenyCancel={() => {
-                setDenyFor("");
-                setDenyReason("");
-              }}
-              onReason={setDenyReason}
-              onDeny={(id) => void onDeny(id)}
-            />
-          )}
-        </section>
       </div>
+
+      <section className="admitwrap" aria-label="Host onboarding requests">
+        <div className="admitwrap__head">
+          <h2>Hosts</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            {nodeCounts.pending
+              ? `${nodeCounts.pending} waiting for approval — click a glowing node`
+              : "drag the canvas to explore · machines ask here"}
+          </p>
+        </div>
+        {loading ? (
+          <p className="muted">Loading…</p>
+        ) : nodes.length === 0 ? (
+          <p className="muted">
+            No join requests yet. Laptops register from the join TUI; they
+            appear here as <span className="mono">pending</span> nodes on the
+            map.
+          </p>
+        ) : (
+          <AdmitMap
+            nodes={nodes}
+            sessions={sessions}
+            busyId={busyNode}
+            denyFor={denyFor}
+            denyReason={denyReason}
+            selectedId={openNode}
+            onSelect={setOpenNode}
+            onApprove={(id) => void onApprove(id)}
+            onQuickApprove={(id) => void onApprove(id)}
+            onQuickReject={(id) => void onReject(id)}
+            onQuickDeny={(id) => void onQuickDeny(id)}
+            onDenyStart={setDenyFor}
+            onDenyCancel={() => {
+              setDenyFor("");
+              setDenyReason("");
+            }}
+            onReason={setDenyReason}
+            onDeny={(id) => void onDeny(id)}
+          />
+        )}
+      </section>
       <ToastStack toasts={toasts} onDismiss={dismiss} />
     </main>
   );

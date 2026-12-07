@@ -366,6 +366,16 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 			}
 			switch node.Status {
 			case nodes.StatusApproved:
+				// Guest-admitted machines join browser-only: they never
+				// receive k3s credentials and do not pull the session
+				// image, so the poll answers with the role only.
+				if node.Role == nodes.RoleGuest {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"status": node.Status, "role": node.Role,
+						"node_name": node.NodeName,
+					})
+					return
+				}
 				if minter == nil {
 					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "join service unavailable"})
 					return
@@ -406,13 +416,14 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				resp := map[string]any{
 					"status": node.Status, "k3s_url": joinURL,
 					"k3s_token": token, "node_name": node.NodeName,
+					"role": node.Role,
 				}
 				for k, v := range pullFields {
 					resp[k] = v
 				}
 				writeJSON(w, http.StatusOK, resp)
 			default:
-				resp := map[string]any{"status": node.Status, "reason": node.Reason}
+				resp := map[string]any{"status": node.Status, "reason": node.Reason, "role": node.Role}
 				// Joined nodes re-running the join script still need the
 				// pre-pull fields (image/registry/can_pull) — the image
 				// may be missing after a failed pull, and the retry path
@@ -447,6 +458,19 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "status": node.Status})
+		})
+
+		mux.HandleFunc("POST /api/nodes/{id}/reject", func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := bearerClaims(r, authSvc); !ok {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				return
+			}
+			node, err := nodeStore.Reject(r.PathValue("id"))
+			if err != nil {
+				writeNodeError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "status": node.Status, "role": node.Role})
 		})
 
 		mux.HandleFunc("POST /api/nodes/{id}/deny", func(w http.ResponseWriter, r *http.Request) {
@@ -485,6 +509,24 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				return
 			}
 			writeJSON(w, http.StatusCreated, map[string]string{"status": "received"})
+		})
+
+		// ConfirmJoin flips the node record to joined for guest admissions.
+		mux.HandleFunc("POST /api/nodes/{id}/confirm-join", func(w http.ResponseWriter, r *http.Request) {
+			node, err := nodeStore.Get(r.PathValue("id"))
+			if err != nil {
+				writeNodeError(w, err)
+				return
+			}
+			if node.Status != nodes.StatusApproved || node.Role != nodes.RoleGuest {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "join confirm is for guest admissions"})
+				return
+			}
+			if err := nodeStore.MarkJoined(node.ID); err != nil {
+				writeNodeError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "status": nodes.StatusJoined, "role": node.Role})
 		})
 
 		// LAN registry pre-pull progress from the joining laptop. Auth is

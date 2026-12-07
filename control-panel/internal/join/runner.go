@@ -74,6 +74,17 @@ func RunJoin(ctx context.Context, cfg RunConfig) (string, error) {
 	case "joined":
 		return doneWithBundle(cfg, id, bundle, append(steps, "already joined"), networkHealthy)
 	}
+	if res.Role == "guest" {
+		// Rejected as a host but admitted as a guest: the machine joins
+		// browser-only — no k3s agent, no NVIDIA toolkit, no workloads.
+		emit("admitted as guest (browser-only) — host role not granted")
+		steps = append(steps, "admitted as guest (browser-only)")
+		if err := cfg.Client.ConfirmJoin(ctx, id); err != nil {
+			return failWithBundle(cfg, err, append(steps, "join confirm: "+err.Error()))
+		}
+		steps = append(steps, "joined")
+		return doneGuestWithBundle(cfg, id, bundle, steps, networkHealthy)
+	}
 	if res.K3sToken == "" || res.K3sURL == "" || res.NodeName == "" {
 		err := fmt.Errorf("approved but no token payload (is K3S_JOIN_URL set on the master?)")
 		return failWithBundle(cfg, err, append(steps, err.Error()))
@@ -135,4 +146,20 @@ func doneWithBundle(cfg RunConfig, id string, bundle Bundle, steps []string, net
 	msg := fmt.Sprintf("joined! This laptop is now a cluster Host (node ldndrc-%s)."+uploaded+" Leave anytime with k3s-uninstall.sh.",
 		id)
 	return msg, nil
+}
+
+func doneGuestWithBundle(cfg RunConfig, id string, bundle Bundle, steps []string, networkHealthy bool) (string, error) {
+	bundle.Steps = steps
+	path, werr := bundle.WriteLocal(cfg.BundleDir)
+	suffix := ""
+	if werr == nil {
+		suffix = " diagnostics: " + path
+	}
+	bundle.Steps = steps
+	_ = suffix
+	if uerr := cfg.Client.MaybeUpload(context.Background(), id, bundle.Render(), networkHealthy); uerr == nil {
+		uploaded := " diagnostics uploaded."
+		return fmt.Sprintf("admitted! This laptop joined as a cluster Guest (browser-only, node ldndrc-%s)."+uploaded, id), nil
+	}
+	return fmt.Sprintf("admitted! This laptop joined as a cluster Guest (browser-only, node ldndrc-%s). diagnostics kept locally (%s) — upload failed, share it manually.", id, path), nil
 }
