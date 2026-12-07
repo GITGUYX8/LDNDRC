@@ -355,7 +355,6 @@ report_pull() {
 # Every onboarding step reports what the laptop already had (present —
 # the step is skipped) vs what is installing/done/failed right now, so
 # the instructor watches exactly what is being distributed.
-RES_FILE="${TMPDIR:-/tmp}/ldndrc-res-${NODE_ID}.tsv"
 
 sig_resource() { # name state detail
     [ -f "$RES_FILE" ] || : > "$RES_FILE" 2>/dev/null || return 0
@@ -553,6 +552,9 @@ main() {
     NODE_ID=$(json_str "$REG_BODY" id)
     [ -n "$NODE_ID" ] || { log "ERROR: registration response had no node id: $REG_BODY"; exit 1; }
     log "Registered as node $NODE_ID (status: $(json_str "$REG_BODY" status))."
+
+    # per-node scratch paths (set -u: only after NODE_ID exists)
+    RES_FILE="${TMPDIR:-/tmp}/ldndrc-res-${NODE_ID}.tsv"
 
     detect_resources
     start_resource_poller
