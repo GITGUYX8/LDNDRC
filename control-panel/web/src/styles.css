@@ -358,18 +358,23 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 }
 
 /* ======================================================================
-   Admit board: the instructor console's join canvas. A pannable board
-   (Excalidraw-style) with the cluster master at its anchor and scattered
-   nodes on curved wires. Pending requests pulse orange and offer
-   approve/deny on hover; cluster members show their info on hover.
+   Admit board: a Watch-Dogs-style canvas. The cluster master is the
+   centrepiece — a segmented ring showing the fleet mix — with machines
+   scattered radially on road-style routes. Dedicated category colours:
+   hosts bone, guests orange, joined/approved green, rejected ash rust.
    ====================================================================== */
 .admitmap {
+  --sig-host: #cdc4ba;
+  --sig-guest: #ce5e32;
+  --sig-reject: #8f4a37;
   position: relative;
   height: min(560px, 66vh);
   min-height: 380px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse 46% 52% at 50% 50%, color-mix(in srgb, var(--accent) 5%, transparent), transparent),
+    var(--bg);
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -400,7 +405,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   top: 0;
   left: 0;
   width: 1720px;
-  height: 780px;
+  height: 900px;
   will-change: transform;
   background-image: radial-gradient(
     circle,
@@ -415,28 +420,49 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   left: 0;
   pointer-events: none;
 }
+/* road-style routes: hub ring → junction → chip */
 .admitmap__wire {
   fill: none;
   stroke: color-mix(in srgb, var(--ink) 22%, transparent);
-  stroke-width: 1;
+  stroke-width: 1.2;
   stroke-dasharray: 4 8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
   transition: stroke var(--move) var(--ease-quad);
 }
-.admitmap__wire--approved,
+.admitmap__wire--approved {
+  stroke: color-mix(in srgb, var(--ink) 45%, transparent);
+  stroke-dasharray: none;
+}
 .admitmap__wire--joined {
-  stroke: color-mix(in srgb, var(--ok) 55%, transparent);
+  stroke: color-mix(in srgb, var(--ok) 65%, transparent);
+  stroke-width: 1.8;
   stroke-dasharray: none;
 }
 .admitmap__wire--pending,
 .admitmap__wire--expired {
-  stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 75%, transparent);
+  stroke-width: 1.4;
   animation: wire-flow 1.1s linear infinite;
 }
-.admitmap__wire--denied { stroke: color-mix(in srgb, var(--ink) 10%, transparent); }
+.admitmap__wire--denied { stroke: color-mix(in srgb, var(--sig-reject) 50%, transparent); }
 .admitmap__wire--hot { stroke: var(--ink); }
+.admitmap__junction {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 30%, transparent);
+  stroke-width: 1;
+}
 
-/* the master every laptop wants to reach */
-.admitmap__hub,
+/* the master every laptop wants to reach: the segmented hub */
+.admitmap__hub {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  color: var(--muted);
+  pointer-events: none;
+  animation: slot-in 0.4s var(--ease-out) both;
+}
 .admitmap__slot {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -444,15 +470,30 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   justify-items: center;
   gap: 0.35rem;
   width: max-content;
-}
-.admitmap__hub {
-  color: var(--muted);
-  pointer-events: none;
-  animation: slot-in 0.4s var(--ease-out) both;
-}
-.admitmap__slot {
   animation: slot-in 0.4s var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 90ms);
+}
+.admitmap__ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 128px;
+  height: 128px;
+}
+.admitmap__ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 18%, transparent));
+}
+.admitmap__ring-label {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  text-align: center;
 }
 /* Entrance uses the standalone `translate` property so it never fights
    the centring `transform` above (animation fill would override it). */
@@ -496,18 +537,23 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
     background-color var(--move) var(--ease-quad),
     box-shadow var(--move) var(--ease-quad);
 }
-.admitmap__glyph--hub {
-  width: 3rem;
-  height: 3rem;
-  color: var(--ink);
-  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
-  background: color-mix(in srgb, var(--ink) 6%, var(--panel));
-  box-shadow: 0 0 22px color-mix(in srgb, var(--ink) 12%, transparent);
+/* category colours: the ring says who (host / guest), the status chips
+   say what (joined / approved / rejected) */
+.admitmap__node--host .admitmap__glyph {
+  color: var(--sig-host);
+  border-color: color-mix(in srgb, var(--sig-host) 55%, transparent);
+  background: color-mix(in srgb, var(--sig-host) 7%, var(--panel));
 }
-.admitmap__slot:hover .admitmap__glyph,
-.admitmap__node--open .admitmap__glyph {
-  color: var(--ink);
-  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
+.admitmap__node--guest .admitmap__glyph {
+  color: var(--sig-guest);
+  border-color: color-mix(in srgb, var(--sig-guest) 60%, transparent);
+  background: color-mix(in srgb, var(--sig-guest) 8%, var(--panel));
+}
+.admitmap__node--host .admitmap__caption {
+  color: color-mix(in srgb, var(--sig-host) 65%, transparent);
+}
+.admitmap__node--guest .admitmap__caption {
+  color: color-mix(in srgb, var(--sig-guest) 85%, transparent);
 }
 .admitmap__name {
   max-width: 11rem;
@@ -588,16 +634,10 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
 }
 .admitmap__quickbtn:disabled { opacity: 0.5; cursor: default; }
 
-/* pending: the gate is open, someone is waiting — glow, staggered */
-.admitmap__node--pending,
-.admitmap__node--expired {
-  color: var(--ink);
-}
+/* pending: the gate is open, someone is waiting — halo keeps the role
+   colour while the glow says "needs a decision" */
 .admitmap__node--pending .admitmap__glyph,
 .admitmap__node--expired .admitmap__glyph {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
   animation: node-glow 1.8s var(--ease-quad) infinite;
   animation-delay: calc(var(--i, 0) * 240ms);
 }
@@ -606,71 +646,129 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   color: var(--ink);
   text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
 }
-.admitmap__node--pending .admitmap__caption { color: var(--accent); }
+.admitmap__node--pending .admitmap__caption,
+.admitmap__node--expired .admitmap__caption { color: var(--accent); }
 
-/* joined: settled green */
-.admitmap__node--joined { color: var(--ink); }
-.admitmap__node--joined .admitmap__glyph {
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 70%, transparent);
-  background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+/* rejected: ash rust, dashed, dimmed */
+.admitmap__node--denied { opacity: 0.6; }
+.admitmap__node--denied .admitmap__glyph {
+  color: var(--sig-reject);
+  border-color: color-mix(in srgb, var(--sig-reject) 60%, transparent);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--sig-reject) 8%, var(--panel));
 }
-.admitmap__node--approved { color: var(--ink); }
-.admitmap__node--approved .admitmap__glyph {
-  color: var(--ink);
-  border-color: color-mix(in srgb, var(--ink) 40%, transparent);
-  background: color-mix(in srgb, var(--ink) 6%, var(--panel));
+.admitmap__node--denied .admitmap__caption {
+  color: color-mix(in srgb, var(--sig-reject) 80%, transparent);
 }
-.admitmap__node--denied { opacity: 0.55; }
-.admitmap__node--denied .admitmap__glyph { border-style: dashed; }
 
-/* the callout card: hover shows it for cluster members, click pins it */
+/* the dossier: Watch-Dogs-style — a category-coloured header strip over
+   stacked dark rows, pinned beside its chip away from the master */
 .admitcard {
   position: absolute;
-  top: 5.4rem;
+  top: 50%;
   left: 50%;
   z-index: 5;
-  width: 320px;
-  background: var(--panel-raised);
+  width: 330px;
+  background: #060606;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 0.95rem 1.05rem;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+  padding: 0 0 0.65rem;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
   text-align: left;
-  transform: translateX(-50%) translateY(6px);
+  transform: translate(0, calc(-50% + var(--card-shift, 0px)));
   opacity: 0;
   pointer-events: none;
   transition:
     opacity var(--swap) var(--ease-quad),
     transform var(--swap) var(--ease-quad);
 }
-/* low slots open their card upward so it stays on the board */
-.admitmap__slot--low .admitcard {
-  top: auto;
-  bottom: 5.4rem;
-  transform: translateX(-50%) translateY(-6px);
+.admitmap__slot--right .admitcard {
+  transform: translate(
+    calc(70px + var(--card-shift-x, 0px)),
+    calc(-50% + var(--card-shift, 0px))
+  );
+}
+.admitmap__slot--left .admitcard {
+  transform: translate(
+    calc(-100% - 70px + var(--card-shift-x, 0px)),
+    calc(-50% + var(--card-shift, 0px))
+  );
+}
+.admitcard__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.42rem 2rem 0.42rem 0.7rem;
+  background: var(--sig, var(--accent));
+  color: #0a0503;
+}
+.admitcard__head svg { flex: none; }
+.admitcard__status {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.admitcard__roletag {
+  margin-left: auto;
+  padding: 0.06rem 0.4rem;
+  border: 1px solid color-mix(in srgb, #0a0503 45%, transparent);
+  border-radius: var(--radius);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.admitcard__title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.06rem;
+  line-height: 1.25;
+  margin: 0;
+  padding: 0.5rem 0.7rem 0.45rem;
+}
+.admitcard__rows { display: grid; }
+.admitcard__row {
+  display: grid;
+  grid-template-columns: 5.4rem minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.3rem 0.7rem;
+  background: var(--panel-raised);
+  border-top: 1px solid var(--line-soft);
+}
+.admitcard__row dt {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sig, var(--accent));
+  padding-top: 0.2rem;
+}
+.admitcard__row dd { margin: 0; font-size: 0.8rem; min-width: 0; overflow-wrap: anywhere; }
+.admitcard__actions { margin: 0.55rem 0.7rem 0; }
+.admitcard__note { margin: 0.5rem 0.7rem 0; }
+/* the stub ties the dossier to its chip */
+.admitcard::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 0.9rem;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.admitmap__slot--right .admitcard::before {
+  right: 100%;
+  left: auto;
+}
+.admitmap__slot--left .admitcard::before {
+  left: 100%;
 }
 .admitmap__slot--info:hover .admitcard,
 .admitmap__slot--info:focus-within .admitcard,
 .admitmap__slot--open .admitcard {
   opacity: 1;
   pointer-events: auto;
-  transform: translateX(-50%) translateY(0);
   transition-delay: 140ms;
-}
-/* a hairline stub ties the card to its chip */
-.admitcard::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 100%;
-  width: 1px;
-  height: 0.9rem;
-  background: color-mix(in srgb, var(--ink) 40%, transparent);
-}
-.admitmap__slot--low .admitcard::before {
-  bottom: auto;
-  top: 100%;
 }
 .admitcard__close {
   position: absolute;
@@ -685,55 +783,6 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   padding: 0.15rem 0.3rem;
 }
 .admitcard__close:hover { color: var(--ink); }
-.admitcard__kicker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0 0 0.45rem;
-  font-size: 0.62rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.admitcard__role {
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  padding: 0.12rem 0.45rem;
-  border-radius: var(--radius);
-}
-.admitcard__chip {
-  padding: 0.12rem 0.45rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-.admitcard__chip--pending,
-.admitcard__chip--expired {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.admitcard__chip--joined { background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: var(--ok); color: var(--ok); }
-.admitcard__chip--warm { background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: var(--ok); color: var(--ok); }
-.admitcard__title {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 1.12rem;
-  margin: 0 0 0.5rem;
-}
-.admitcard__facts { margin: 0 0 0.7rem; }
-.admitcard__facts div { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 0.55rem; }
-.admitcard__facts dt {
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding-top: 0.18rem;
-}
-.admitcard__facts dd { margin: 0; font-size: 0.82rem; min-width: 0; overflow-wrap: anywhere; }
-.admitcard__actions { margin: 0; }
-.admitcard__note { margin: 0.5rem 0 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .admitmap__slot,
