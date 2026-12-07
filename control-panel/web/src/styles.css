@@ -882,6 +882,38 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing:
   padding-top: 0.2rem;
 }
 .admitcard__row dd { margin: 0; font-size: 0.8rem; min-width: 0; overflow-wrap: anywhere; }
+/* live status row: the blinking marker mirrors the HUD */
+.admitcard__row--live dd { display: flex; align-items: center; gap: 0.45rem; }
+.admitcard__livedesc { color: var(--ink); }
+/* resources checklist: already-present vs installing vs done */
+.admitcard__resources { margin-top: 1px; }
+.admitcard__resources .admitcard__row dt {
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+.admitcard__resstate {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  margin-right: 0.4rem;
+  flex: none;
+}
+.admitcard__resstate--present { background: color-mix(in srgb, var(--ink) 45%, transparent); }
+.admitcard__resstate--done { background: var(--ok); }
+.admitcard__resstate--failed { background: var(--sig-reject); }
+.admitcard__resstate--waiting { background: var(--line); }
+.admitcard__resstate--skipped { background: var(--line); opacity: 0.5; }
+.admitcard__resstate--installing { background: var(--sig-guest); animation: hud-blink 1.2s ease-in-out infinite; }
+.admitcard__resword { font-size: 0.78rem; color: var(--ink); }
+.admitcard__resstate--done + .admitcard__resword { color: var(--ok); }
+.admitcard__resstate--failed + .admitcard__resword { color: var(--sig-reject); }
+.admitcard__resstate--installing + .admitcard__resword { color: var(--sig-guest); }
+.admitcard__resources .admitcard__row dd,
+.admitcard__row--live dd {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
 .admitcard__actions { margin: 0.55rem 0.7rem 0; }
 .admitcard__note { margin: 0.5rem 0.7rem 0; }
 /* the stub ties the dossier to its chip */

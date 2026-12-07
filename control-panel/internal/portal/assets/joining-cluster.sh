@@ -273,6 +273,8 @@ join_k3s() {
     printf '%s Join the K3s cluster as a compute Host now? [y/N] ' "$TAG" >&2
     if [ -t 0 ] && read -r answer && printf '%s' "$answer" | grep -qi '^y'; then
         write_registries_yaml
+        sig_resource "registry-mirror" done "mirror configured"
+        sig_resource "k3s-agent" installing "installing k3s agent"
         log "Installing K3s agent from ${K3S_INSTALL_URL:-https://get.k3s.io} (needs sudo)…"
         if [ "$(id -u)" -eq 0 ]; then
             curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
@@ -280,6 +282,7 @@ join_k3s() {
             curl -fsSL "${K3S_INSTALL_URL:-https://get.k3s.io}" | sudo -E K3S_URL="$k3s_url" K3S_TOKEN="$k3s_token" sh -s - agent --node-name "$node_name"
         fi
         JOINED=1
+        sig_resource "k3s-agent" done "agent installed and running"
         log "K3s agent installed — the instructor console will show this laptop as joined."
     else
         log "Skipped cluster join. Re-run this script later, or use the ldndrc-join tool."
@@ -348,6 +351,90 @@ report_pull() {
         "$PANEL_URL/api/nodes/$NODE_ID/pull-status" >/dev/null 2>&1 || true
 }
 
+# --- Resource checklist: idempotent "already present vs installing" ------
+# Every onboarding step reports what the laptop already had (present —
+# the step is skipped) vs what is installing/done/failed right now, so
+# the instructor watches exactly what is being distributed.
+RES_FILE="${TMPDIR:-/tmp}/ldndrc-res-${NODE_ID}.tsv"
+
+sig_resource() { # name state detail
+    [ -f "$RES_FILE" ] || : > "$RES_FILE" 2>/dev/null || return 0
+    awk -F'\t' -v n="$1" -v s="$2" -v d="$3" '
+        $1 == n { print n "\t" s "\t" d; seen = 1; next }
+        NF { print }
+        END { if (!seen) print n "\t" s "\t" d }
+    ' "$RES_FILE" > "$RES_FILE.tmp" 2>/dev/null && mv "$RES_FILE.tmp" "$RES_FILE" || true
+    report_resources
+}
+
+report_resources() {
+    payload=$(awk -F'\t' '
+        NF >= 2 {
+            d = $3
+            gsub(/"/, "", d)
+            row = "{\"name\":\"" $1 "\",\"state\":\"" $2 "\",\"detail\":\"" d "\"}"
+            if (!first) { o = o ","; first = 0 }
+            o = o row
+        }
+        END { print o }
+        ' "$RES_FILE" 2>/dev/null)
+    curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
+        -d "{\"resources\":[${payload}]}" \
+        "$PANEL_URL/api/nodes/$NODE_ID/resources" >/dev/null 2>&1 || true
+}
+
+detect_resources() {
+    : > "$RES_FILE" 2>/dev/null || return 0
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        drv=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1)
+        sig_resource "nvidia-driver" present "driver ${drv:-detected}"
+        if command -v nvidia-ctk >/dev/null 2>&1; then
+            sig_resource "nvidia-container-toolkit" present "already configured"
+        else
+            sig_resource "nvidia-container-toolkit" waiting "not installed yet"
+        fi
+    else
+        sig_resource "nvidia-driver" skipped "no NVIDIA hardware"
+        sig_resource "nvidia-container-toolkit" skipped "no NVIDIA hardware"
+    fi
+    if command -v k3s >/dev/null 2>&1 && systemctl is-active k3s-agent >/dev/null 2>&1; then
+        sig_resource "k3s-agent" present "agent already running"
+    elif command -v k3s >/dev/null 2>&1 && systemctl is-active k3s >/dev/null 2>&1; then
+        sig_resource "k3s-agent" present "k3s server running (this is the master)"
+    else
+        sig_resource "k3s-agent" waiting "not installed yet"
+    fi
+    if [ -s /etc/rancher/k3s/registries.yaml ]; then
+        sig_resource "registry-mirror" present "mirror configured"
+    else
+        sig_resource "registry-mirror" waiting "not configured yet"
+    fi
+    if [ -n "$(nmcli -t -s general 2>/dev/null | head -1)" ] && nmcli connection show 2>/dev/null | grep -q "$CLUSTER_SSID"; then
+        sig_resource "cluster-wifi" present "profile saved"
+    else
+        sig_resource "cluster-wifi" waiting "not configured yet"
+    fi
+    sig_resource "session-image" waiting "pull happens after the join"
+}
+
+# Live transparency: while anything is installing (transfers included),
+# post the snapshot every 15s so the master watches it move.
+res_poller_pid=""
+start_resource_poller() {
+    (
+        while :; do
+            sleep 15
+            if grep -q "installing" "$RES_FILE" 2>/dev/null; then
+                report_resources
+            fi
+        done
+    ) & res_poller_pid=$!
+}
+stop_resource_poller() {
+    [ -n "$res_poller_pid" ] && kill "$res_poller_pid" 2>/dev/null || true
+    report_resources
+}
+
 pre_pull() {
     [ "$JOINED" -eq 1 ] || { log "Not joined to the cluster — skipping image pre-pull."; return 0; }
     local image reg_url waited
@@ -360,6 +447,7 @@ pre_pull() {
     log "Session image to cache: $image (from $reg_url)"
     wait_pull_slot
     report_pull started
+    sig_resource "session-image" installing "transferring"
     # containerd comes up with the agent; give it a minute.
     waited=0
     while [ ! -S /run/k3s/containerd/containerd.sock ] && [ "$waited" -lt 60 ]; do
@@ -413,9 +501,11 @@ pre_pull() {
     fi
     if [ "$pull_ok" -eq 1 ]; then
         report_pull done
+        sig_resource "session-image" done "image cached"
         log "Image cached on this laptop — sessions start without downloading."
     else
         report_pull failed
+        sig_resource "session-image" failed "pull failed or timed out"
         log "Image pull failed or timed out — re-run this script later, or let the first session pull it."
     fi
     return 0
@@ -464,6 +554,9 @@ main() {
     [ -n "$NODE_ID" ] || { log "ERROR: registration response had no node id: $REG_BODY"; exit 1; }
     log "Registered as node $NODE_ID (status: $(json_str "$REG_BODY" status))."
 
+    detect_resources
+    start_resource_poller
+
     if ! wait_approval; then
         exit 1
     fi
@@ -478,6 +571,7 @@ main() {
     fi
     switch_wifi || true
 
+    stop_resource_poller
     log "Done. Once on the cluster network, open http://control.ros-platform.local"
 }
 

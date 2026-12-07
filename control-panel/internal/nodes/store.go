@@ -106,7 +106,30 @@ type Node struct {
 	// PullProgress is the image-transfer fraction (0-100) the joining
 	// script parsed from the pull output; 0 when unknown (indeterminate).
 	PullProgress int `json:"pull_progress,omitempty"`
+	// Resources is the laptop's onboarding checklist: what was already
+	// present (idempotent skips) vs what is installing/done/failed now.
+	Resources []ResourceCheck `json:"resources,omitempty"`
 }
+
+// ResourceCheck is one onboarding resource on the joining laptop.
+type ResourceCheck struct {
+	Name      string    `json:"name"`
+	State     string    `json:"state"`
+	Detail    string    `json:"detail,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
+// Resource states reported by the joining laptop. "present" means the
+// resource was already on the laptop (the step is skipped); "done" means
+// freshly completed this run.
+const (
+	ResourcePresent    = "present"
+	ResourceInstalling = "installing"
+	ResourceDone       = "done"
+	ResourceFailed     = "failed"
+	ResourceWaiting    = "waiting"
+	ResourceSkipped    = "skipped"
+)
 
 var (
 	ErrNotFound         = errors.New("node not found")
@@ -368,6 +391,39 @@ func (s *Store) ExpireIfElapsed(id string, now time.Time) (bool, error) {
 		return true, s.saveLocked()
 	}
 	return false, nil
+}
+
+// ReplaceResources stores a full resource-checklist snapshot from the
+// joining laptop. Snapshots are idempotent — the latest one wins — and
+// each entry is validated (known state, non-empty name, sane count).
+func (s *Store) ReplaceResources(id string, items []ResourceCheck) (Node, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return Node{}, ErrNotFound
+	}
+	if len(items) > 24 {
+		return Node{}, fmt.Errorf("%w: too many resources", ErrInvalidInput)
+	}
+	valid := make([]ResourceCheck, 0, len(items))
+	for _, it := range items {
+		switch it.State {
+		case ResourcePresent, ResourceInstalling, ResourceDone, ResourceFailed, ResourceWaiting, ResourceSkipped:
+		default:
+			return Node{}, fmt.Errorf("%w: unknown resource state %q", ErrInvalidInput, it.State)
+		}
+		if it.Name == "" || len(it.Name) > 64 {
+			return Node{}, fmt.Errorf("%w: resource name missing or too long", ErrInvalidInput)
+		}
+		if len(it.Detail) > 200 {
+			it.Detail = it.Detail[:200]
+		}
+		it.UpdatedAt = time.Now().UTC()
+		valid = append(valid, it)
+	}
+	n.Resources = valid
+	return *n, s.saveLocked()
 }
 
 // MaxDiagnosticsBytes caps uploaded bundles (1MB — text only).

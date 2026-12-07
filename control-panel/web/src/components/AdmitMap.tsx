@@ -282,6 +282,7 @@ function NodeCard({
   onClose: () => void;
 }) {
   const canAct = actionable(node.status);
+  const ph = phase(node);
   const sig = statusColor(node.status);
   const role = roleOf(node);
   return (
@@ -314,6 +315,21 @@ function NodeCard({
       </button>
       <h3 className="admitcard__title">{node.hostname}</h3>
       <dl className="admitcard__rows">
+        {/* the live onboarding status, blinking like the HUD marker */}
+        <div className="admitcard__row admitcard__row--live">
+          <dt>Status</dt>
+          <dd>
+            <span
+              className={`admitmap__hudmarker${
+                ph.ring === "progress" || ph.ring === "comet" || ph.ring === "sweep"
+                  ? " admitmap__hudmarker--live"
+                  : ""
+              }`}
+              style={{ background: ph.color }}
+            />
+            <span className="admitcard__livedesc mono">{ph.word}</span>
+          </dd>
+        </div>
         <div className="admitcard__row">
           <dt>Specs</dt>
           <dd>
@@ -338,6 +354,27 @@ function NodeCard({
           </div>
         )}
       </dl>
+      {node.resources && node.resources.length > 0 && (
+        <dl className="admitcard__rows admitcard__resources">
+          {node.resources.map((r) => (
+            <div className="admitcard__row" key={r.name}>
+              <dt>{r.name}</dt>
+              <dd>
+                <span
+                  className={`admitcard__resstate admitcard__resstate--${r.state}${
+                    r.state === "installing" ? " admitcard__resstate--live" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="admitcard__resword mono">
+                  {r.state}
+                  {r.detail ? ` · ${r.detail}` : ""}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {canAct &&
         (denying ? (
           <div className="stack admitcard__actions">
@@ -556,6 +593,13 @@ export function AdmitMap({
   // HUD: the live onboarding story, most active first.
   const hud = ordered
     .map((n) => ({ node: n, phase: phase(n) }))
+    // an actively installing resource outranks the generic phase word
+    .map(({ node, phase: ph }) => {
+      const installing = node.resources?.find((r) => r.state === "installing");
+      return installing
+        ? { node, phase: { ...ph, word: `installing ${installing.name}…`, color: "var(--sig-guest)" } }
+        : { node, phase: ph };
+    })
     .filter(({ node, phase: ph }) => {
       if (node.status === "joined" && node.pull_state === "") return false;
       return (
@@ -842,12 +886,12 @@ export function AdmitMap({
               >
                 <span className="admitmap__glyph">
                   {(() => {
-                    const ph = phase(node);
-                    if (ph.ring === "steady" || ph.ring === "grey" || ph.ring === "pulse") return null;
+                    const p = phase(node);
+                    if (p.ring === "steady" || p.ring === "grey" || p.ring === "pulse") return null;
                     const r = 27;
                     const c = 2 * Math.PI * r;
-                    if (ph.ring === "progress" && ph.progress != null) {
-                      const f = ph.progress / 100;
+                    if (p.ring === "progress" && p.progress != null) {
+                      const f = p.progress / 100;
                       return (
                         <svg
                           className="admitmap__statering"
@@ -868,7 +912,7 @@ export function AdmitMap({
                             cy="32"
                             r={r}
                             fill="none"
-                            stroke={ph.color}
+                            stroke={p.color}
                             strokeWidth="3"
                             strokeLinecap="round"
                             strokeDasharray={`${(c * f).toFixed(1)} ${c.toFixed(1)}`}
@@ -879,7 +923,7 @@ export function AdmitMap({
                     }
                     return (
                       <svg
-                        className={`admitmap__statering admitmap__statering--${ph.ring}`}
+                        className={`admitmap__statering admitmap__statering--${p.ring}`}
                         viewBox="0 0 64 64"
                         aria-hidden="true"
                       >
@@ -888,13 +932,13 @@ export function AdmitMap({
                           cy="32"
                           r={r}
                           fill="none"
-                          stroke={ph.color}
+                          stroke={p.color}
                           strokeWidth="2.5"
                           strokeLinecap="round"
                           strokeDasharray={
-                            ph.ring === "flash"
+                            p.ring === "flash"
                               ? "18 12"
-                              : ph.ring === "sweep"
+                              : p.ring === "sweep"
                                 ? `${(c * 0.22).toFixed(1)} ${c.toFixed(1)}`
                                 : "10 8"
                           }

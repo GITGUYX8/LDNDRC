@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -527,6 +528,34 @@ func NewRouterWithNodes(authSvc *auth.Service, store sessionStore, nodeStore *no
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "status": nodes.StatusJoined, "role": node.Role})
+		})
+
+		// Resource-checklist snapshot from the joining laptop: what was
+		// already present vs what is installing/done/failed right now.
+		// Idempotent full-replace; auth is knowledge of the node id.
+		mux.HandleFunc("POST /api/nodes/{id}/resources", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Resources []nodes.ResourceCheck `json:"resources"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
+				return
+			}
+			node, err := nodeStore.ReplaceResources(r.PathValue("id"), req.Resources)
+			if err != nil {
+				if err == nodes.ErrNotFound {
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+					return
+				}
+				if errors.Is(err, nodes.ErrInvalidInput) {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+				log.Printf("resource save failed: %v", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save failed"})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"id": node.ID, "resources": node.Resources})
 		})
 
 		// LAN registry pre-pull progress from the joining laptop. Auth is

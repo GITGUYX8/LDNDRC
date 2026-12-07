@@ -315,3 +315,45 @@ func TestLegacyRecordsDeriveRole(t *testing.T) {
 		t.Fatalf("legacy record role = %q, want guest (derived from hostname)", got.Role)
 	}
 }
+
+func TestReplaceResourcesSnapshot(t *testing.T) {
+	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, _ := s.Register("laptop-r", "linux", "amd64", 12, 32, "nvidia")
+	got, err := s.ReplaceResources(n.ID, []ResourceCheck{
+		{Name: "nvidia-driver", State: ResourcePresent, Detail: "550.54"},
+		{Name: "nvidia-container-toolkit", State: ResourceInstalling},
+		{Name: "k3s-agent", State: ResourceDone},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Resources) != 3 || got.Resources[0].State != ResourcePresent {
+		t.Fatalf("resources = %#v", got.Resources)
+	}
+	if got.Resources[0].UpdatedAt.IsZero() {
+		t.Fatal("updated_at must be stamped")
+	}
+	// idempotent snapshot: the second replace wins wholesale
+	second, err := s.ReplaceResources(n.ID, []ResourceCheck{
+		{Name: "nvidia-container-toolkit", State: ResourceDone},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Resources) != 1 || second.Resources[0].State != ResourceDone {
+		t.Fatalf("second snapshot = %#v", second.Resources)
+	}
+	// validation: unknown state, empty name, unknown node
+	if _, err := s.ReplaceResources(n.ID, []ResourceCheck{{Name: "x", State: "maybe"}}); err == nil {
+		t.Fatal("unknown state must be rejected")
+	}
+	if _, err := s.ReplaceResources(n.ID, []ResourceCheck{{Name: "", State: ResourceDone}}); err == nil {
+		t.Fatal("empty name must be rejected")
+	}
+	if _, err := s.ReplaceResources("nope", nil); err == nil {
+		t.Fatal("unknown node must be rejected")
+	}
+}

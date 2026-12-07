@@ -152,6 +152,13 @@ export type NodeStatus =
   | "joined"
   | "expired";
 
+export interface NodeResource {
+  name: string;
+  state: "present" | "installing" | "done" | "failed" | "waiting" | "skipped";
+  detail?: string;
+  updated_at?: string;
+}
+
 export interface JoinNode {
   id: string;
   hostname: string;
@@ -170,6 +177,8 @@ export interface JoinNode {
   pull_state?: string;
   /** Image-transfer fraction 0-100 the joining script parsed; 0 = unknown. */
   pull_progress?: number;
+  /** Onboarding checklist: what was already present vs installing/done. */
+  resources?: NodeResource[];
 }
 
 export function listNodes(): Promise<{ nodes: JoinNode[] }> {
