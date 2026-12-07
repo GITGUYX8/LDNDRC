@@ -8,34 +8,47 @@
   internet access. The live counter polls GET /api/downloads/count
   every 3s and updates in place (no page reload).
 
-  Theme mirrors control-panel/web/src/styles.css (Mission Control).
+  Theme mirrors control-panel/web/src/styles.css (Ryoku Base).
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel='icon' type='image/png' href='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAEWklEQVRYw+2WTWxUVRTH/+fe+Xh9M22nM+20lVJnGpqCiJQA1bBAiBsx0YWJGuLCxLAwatgYE2NcsHEvMTFxTYwbN+pGdKOGSkUooUgoFDpFGJqZDp2vvnlv3pt3j4t2ZOjMGwquSHpWM3n3/O7/fN0cYNM27QmysOcXsQFvgZHtngc3AiC8W/k/8n14+S8/6LH9BcIz33orfWgIpPDFyAwIgKDHABDhxJF8CgCg+NHjIIHj2bmFfRAAxvsfORMC+OD2jfk/eyEk3qyc62km+Nr5SxefHCsofSEHBW1gkuN5EG8YQOSGPzqSDdpyAdQRqX19ZcEZurOe4A0g5u3HnikP+AgXEXMzLi7lEBkqrIBYMD8cwMHDB43vc0XVc/iWLDpAAKBCoSdaqkHd1+ENGNhhfZXm7sHhodyMy5JcTUCyystuVd6dztQJXnUJRmnJAV55rVuPfPkdACDgrPqQ9s7bmfeza4TWCoQusi4EVDxf6LDPj4VC4bD+tMoWMzmj5hTcRRlCO0DAb9VAzByLLAW1X+L7YtuG+8qFyXQqu+K4iJ+eu5ci5RkCBZW9qkM9f8CK5H/cFY076dnZxAIAIDSYv9e2jNJnr8GVf9Ti6q/99kxmCUBQECuKB1IuEZQnQIpqPRFqTK/q08XaZQeQSnMVEO4uZkDM3gqInfovFXi2hswlaxEEVuya8EVU+kH35nHm/7QRdnVa7pm8SWAmxkQkECstN82C9Ooj4u4XlH/yn3qWDx0duX7Xbc55m2Ea99P0jbULtYB/FiaEar7IU8DIXv/stGAGfEEfLDdhONYKNgYgJtYP6dcuA/ALCWctsV1cBq12kKgXUrZk+sHjvanZSLRH2qg6CgQQocqdqDFISmYW7AEgRoys4WRqJja6Y2xwqQRZTzy5dlf0qaJiheeGi3ZrAHEgWS6HRtNXYVS29kT267drtHobQQrj1ZM/L+//8OPqbyVqmQPiaOKqKZPWHRA4fCQpo4WfLgACa0EfPF7aM37mvSv1hqD1/kNbzrsYdHJr0RzdT9Rx/fTfAKD3btm5cyg+Wv3sG/jclg8KcXJgihFVBQCAUBMnpjq2lrXqzZlauKs/pvsCvt7bn6cFGhr2Af/E1ikHnSiv/hcdO18/defTsWWjw6pYpi3YF4xMn4Kv1roPiJNj55ahwQKIAV2rGgDE8YNZxyw5NdNBoPOP3yHdBifZ6D/w4uIc+dkmAhDSa2WHiISaqkwo17Ets2Ly2SmiB/q5sYy+NyLTBcmuYIhol11eFcpE1+Z2hw3LMEz3+kXvaRR84CVn0iQF1hN9Rs5pOLR4NtlXNFbM4rRaX/dGBW8ltMI8a9vG+3PzZuMhlpUzcrBSsu7eWy+gIYlCndx7S6Ucnj+bwvp3QyiMTNhL8+kmwH0FxMt7gkbpwg9TheYZZRLL16RWy6GNEQKDIQDU+o0QQDjR13bDEABIeB4hArRw24WCqP0KQ9jYYrlpm/YE2r+7Ot1JqVy3NwAAAABJRU5ErkJggg==' />
 <title>LDNDRC — Join the cluster</title>
 <style>
+  /* Ryoku Base — mirrors control-panel/web/src/styles.css so the portal,
+     the login card and the cockpit all read as one machine. The page must
+     load with zero network access, so the font stacks carry graceful
+     system fallbacks and no webfont is fetched. */
   :root {
-    --bg: #0b0e14;
-    --panel: #12161f;
-    --panel-raised: #1a1f2b;
-    --line: #262d3d;
-    --ink: #e6e9f0;
-    --muted: #8b93a7;
-    --accent: #7c6cf5;
-    --accent-soft: rgba(124, 108, 245, 0.14);
-    --ok: #3ecf8e;
-    --radius: 10px;
-    --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+    --bg: #000;
+    --panel: #050505;
+    --panel-raised: #0a0a0a;
+    --line: rgba(205, 196, 186, 0.26);
+    --line-soft: rgba(205, 196, 186, 0.13);
+    --ink: #cdc4ba;
+    --muted: #b0a9a0;
+    --accent: #ce5e32;
+    --accent-soft: rgba(206, 94, 50, 0.16);
+    --ok: #6daf8c;
+    --radius: 2px;
+    --font-display: "Fraunces Variable", Fraunces, ui-serif, Georgia, serif;
+    --font-ui: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+    --font-mono: "Space Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --snap: 90ms;
+    --ease-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; }
   body {
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 60% 40% at 50% 0%, rgba(206, 94, 50, 0.10), transparent),
+      var(--bg);
     color: var(--ink);
     font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.5;
     display: flex;
     justify-content: center;
     padding: 2rem 1rem;
@@ -47,8 +60,22 @@
     border-radius: var(--radius);
     padding: 1.25rem 1.4rem;
   }
-  h1 { font-size: 1.35rem; margin: 0 0 0.25rem; }
-  h2 { font-size: 1rem; margin: 0 0 0.6rem; }
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1.5rem;
+    margin: 0 0 0.35rem;
+  }
+  h2 {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--line-soft);
+    padding-bottom: 0.45rem;
+    margin: 0 0 0.8rem;
+  }
   p, li { line-height: 1.55; margin: 0.35rem 0; }
   .muted { color: var(--muted); }
   .small { font-size: 0.85rem; }
@@ -56,20 +83,20 @@
   code, pre {
     font-family: var(--font-mono);
     background: var(--panel-raised);
-    border: 1px solid var(--line);
-    border-radius: 6px;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
   }
   code { padding: 0.1rem 0.35rem; }
   pre { padding: 0.7rem 0.9rem; overflow-x: auto; font-size: 0.85rem; margin: 0.5rem 0; }
   a { color: var(--accent); }
-  .brand { color: var(--accent); }
+  .brand { color: var(--accent); font-weight: 700; }
   .downloads {
     display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: stretch; margin-top: 0.6rem;
   }
   .dl-card {
     flex: 1 1 220px;
     background: var(--panel-raised);
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-soft);
     border-radius: var(--radius);
     padding: 0.9rem 1rem;
     display: grid; gap: 0.45rem;
@@ -78,19 +105,38 @@
   .dl-card__count { font-family: var(--font-mono); font-size: 1.6rem; color: var(--ink); }
   .dl-card__count small { font-size: 0.75rem; color: var(--muted); font-family: var(--font-ui); }
   .btn {
-    display: inline-block; text-align: center; text-decoration: none;
-    padding: 0.5rem 0.9rem; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--panel);
-    color: var(--ink); font-size: 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    text-align: center;
+    text-decoration: none;
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9rem;
+    transition:
+      background-color var(--snap) var(--ease-quad),
+      border-color var(--snap) var(--ease-quad),
+      color var(--snap) var(--ease-quad);
   }
-  .btn:hover { border-color: var(--accent); }
-  .btn--primary { background: var(--accent-soft); border-color: var(--accent); }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn--primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+    font-weight: 600;
+  }
+  .btn--primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); color: var(--bg); }
   .live { display: inline-flex; align-items: center; gap: 0.4rem; }
   .live__dot {
     width: 8px; height: 8px; border-radius: 50%;
     background: var(--muted); display: inline-block;
   }
-  .live__dot--ok { background: var(--ok); }
+  .live__dot--ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   .steps { padding-left: 1.2rem; }
   .fine { color: var(--muted); font-size: 0.8rem; line-height: 1.5; }
 </style>

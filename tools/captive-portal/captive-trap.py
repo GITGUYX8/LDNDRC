@@ -81,10 +81,16 @@ def make_handler(portal_url):
 
         def _fallback_page(self) -> bytes:
             url = portal_url()
+            # Same Ryoku tokens as the real portal, so even the one-second
+            # flash before the redirect reads as LDNDRC.
             return (
                 "<!doctype html><html><head><meta charset='utf-8'>"
                 f"<meta http-equiv='refresh' content='0;url={url}'>"
-                "<title>LDNDRC onboarding</title></head><body>"
+                "<title>LDNDRC onboarding</title>"
+                "<style>body{background:#000;color:#cdc4ba;"
+                "font-family:'Space Mono',ui-monospace,Menlo,Consolas,monospace;"
+                "display:grid;place-items:center;height:100vh;margin:0}"
+                "a{color:#ce5e32}</style></head><body>"
                 "<p>Redirecting to the LDNDRC onboarding portal… "
                 f"<a href='{url}'>open it</a> if nothing happens.</p>"
                 "</body></html>"
