@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   approveNode,
@@ -12,6 +12,7 @@ import {
   type NodeStatus,
   type Session,
 } from "../api";
+import { AdmitMap } from "../components/AdmitMap";
 import { useElapsed } from "../hooks";
 import { ToastStack, useToasts } from "../components/Toast";
 
@@ -25,30 +26,6 @@ function nodeStatusClass(s: NodeStatus): string {
     case "denied":
     case "expired":
       return "status--bad";
-  }
-}
-
-function pullStatusClass(state: string): string {
-  switch (state) {
-    case "warm":
-      return "status--ok";
-    case "failed":
-      return "status--bad";
-    default:
-      return "status--busy";
-  }
-}
-
-function pullStatusLabel(state: string): string {
-  switch (state) {
-    case "pulling":
-      return "image: pulling";
-    case "warm":
-      return "image: ready";
-    case "failed":
-      return "image: pull failed";
-    default:
-      return `image: ${state}`;
   }
 }
 
@@ -140,119 +117,6 @@ function SessionCard({
   );
 }
 
-function NodeCard({
-  node,
-  busy,
-  denying,
-  reason,
-  onApprove,
-  onDenyStart,
-  onDenyCancel,
-  onReason,
-  onDeny,
-}: {
-  node: JoinNode;
-  busy: boolean;
-  denying: boolean;
-  reason: string;
-  onApprove: () => void;
-  onDenyStart: () => void;
-  onDenyCancel: () => void;
-  onReason: (v: string) => void;
-  onDeny: () => void;
-}) {
-  const actionable = node.status === "pending" || node.status === "expired";
-  return (
-    <article className="card">
-      <p className={`status ${nodeStatusClass(node.status)}`}>
-        <span className="status__dot" aria-hidden="true" /> {node.status}
-      </p>
-      {node.pull_state && (
-        <p className={`status ${pullStatusClass(node.pull_state)}`}>
-          <span className="status__dot" aria-hidden="true" />{" "}
-          {pullStatusLabel(node.pull_state)}
-        </p>
-      )}
-      <h2 className="mono small">{node.hostname}</h2>
-      <dl className="facts">
-        <div>
-          <dt>Specs</dt>
-          <dd>
-            {node.os}/{node.arch} · {node.cpu} CPU · {node.ram_gb}GB
-            {node.gpu ? ` · ${node.gpu}` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt>Node name</dt>
-          <dd className="mono">{node.node_name}</dd>
-        </div>
-        <div>
-          <dt>Requested</dt>
-          <dd className="mono">
-            {new Date(node.requested_at).toLocaleString()}
-          </dd>
-        </div>
-        {node.reason && (
-          <div>
-            <dt>Reason</dt>
-            <dd>{node.reason}</dd>
-          </div>
-        )}
-      </dl>
-      {actionable &&
-        (denying ? (
-          <div className="stack">
-            <input
-              className="input"
-              type="text"
-              placeholder="Reason (optional)"
-              value={reason}
-              onChange={(e) => onReason(e.target.value)}
-              aria-label="Deny reason"
-            />
-            <span className="row">
-              <button
-                type="button"
-                className="btn btn--danger"
-                disabled={busy}
-                onClick={onDeny}
-              >
-                Deny
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={onDenyCancel}
-              >
-                Cancel
-              </button>
-            </span>
-          </div>
-        ) : (
-          <div className="row">
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy}
-              onClick={onApprove}
-            >
-              Approve
-            </button>
-            {node.status === "pending" && (
-              <button
-                type="button"
-                className="btn btn--danger-ghost"
-                disabled={busy}
-                onClick={onDenyStart}
-              >
-                Deny…
-              </button>
-            )}
-          </div>
-        ))}
-    </article>
-  );
-}
 
 export function AdminPage() {
   const [nodes, setNodes] = useState<JoinNode[]>([]);
@@ -266,6 +130,20 @@ export function AdminPage() {
   const [stoppingSession, setStoppingSession] = useState("");
   const [denyFor, setDenyFor] = useState("");
   const [denyReason, setDenyReason] = useState("");
+  const [openNode, setOpenNode] = useState("");
+  // A request the console has not seen before opens its approval card by
+  // itself, so a laptop asking to join asks the instructor directly.
+  const seenPending = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const actionable = nodes
+      .filter((n) => n.status === "pending" || n.status === "expired")
+      .map((n) => n.id);
+    const fresh = actionable.find((id) => !seenPending.current.has(id));
+    if (fresh) {
+      seenPending.current = new Set(actionable);
+      setOpenNode(fresh);
+    }
+  }, [nodes]);
   const [filter, setFilter] = useState<SessionFilter>("all");
   const { toasts, push, dismiss } = useToasts();
 
@@ -507,34 +385,39 @@ export function AdminPage() {
         </section>
 
         <section aria-label="Host onboarding requests">
-          <h2>Hosts</h2>
+          <div className="admin__head">
+            <h2>Hosts</h2>
+            <p className="muted small" style={{ margin: 0 }}>
+              {nodeCounts.pending
+                ? `${nodeCounts.pending} waiting for approval — click a glowing node`
+                : "every laptop that asks to join appears on the map"}
+            </p>
+          </div>
           {loading ? (
             <p className="muted">Loading…</p>
           ) : nodes.length === 0 ? (
             <p className="muted">
               No join requests yet. Laptops register from the join TUI; they
-              appear here as <span className="mono">pending</span>.
+              appear here as <span className="mono">pending</span> nodes on the
+              map.
             </p>
           ) : (
-            <div className="cards cards--admin">
-              {nodes.map((n) => (
-                <NodeCard
-                  key={n.id}
-                  node={n}
-                  busy={busyNode === n.id}
-                  denying={denyFor === n.id}
-                  reason={denyReason}
-                  onApprove={() => void onApprove(n.id)}
-                  onDenyStart={() => setDenyFor(n.id)}
-                  onDenyCancel={() => {
-                    setDenyFor("");
-                    setDenyReason("");
-                  }}
-                  onReason={setDenyReason}
-                  onDeny={() => void onDeny(n.id)}
-                />
-              ))}
-            </div>
+            <AdmitMap
+              nodes={nodes}
+              busyId={busyNode}
+              denyFor={denyFor}
+              denyReason={denyReason}
+              selectedId={openNode}
+              onSelect={setOpenNode}
+              onApprove={(id) => void onApprove(id)}
+              onDenyStart={setDenyFor}
+              onDenyCancel={() => {
+                setDenyFor("");
+                setDenyReason("");
+              }}
+              onReason={setDenyReason}
+              onDeny={(id) => void onDeny(id)}
+            />
           )}
         </section>
       </div>

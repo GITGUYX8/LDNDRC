@@ -67,6 +67,40 @@ export function GlyphRing({ size }: { size?: number }) {
   );
 }
 
+/** The cluster master: a filled hub wired to two member nodes. */
+export function GlyphCluster({ size }: { size?: number }) {
+  return (
+    <GlyphBase size={size}>
+      <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="6" r="2.2" />
+      <circle cx="19" cy="18" r="2.2" />
+      <circle cx="5" cy="12" r="2.2" />
+      <path d="M14.8 10.4l2.7-2.7M14.8 13.6l2.7 2.7M7.2 12h2.4" />
+    </GlyphBase>
+  );
+}
+
+/** A host laptop: the machine that runs the cluster master. */
+export function GlyphServer({ size }: { size?: number }) {
+  return (
+    <GlyphBase size={size}>
+      <rect x="4.5" y="5" width="15" height="6" rx="1" />
+      <rect x="4.5" y="13" width="15" height="6" rx="1" />
+      <path d="M7.5 8h.01M7.5 16h.01" strokeWidth="2.2" />
+    </GlyphBase>
+  );
+}
+
+/** A guest laptop: a machine waiting at the gate. */
+export function GlyphLaptop({ size }: { size?: number }) {
+  return (
+    <GlyphBase size={size}>
+      <rect x="5.5" y="6" width="13" height="8.5" rx="1" />
+      <path d="M3.5 17.5h17l-1.2-2H4.7z" fill="currentColor" stroke="none" />
+    </GlyphBase>
+  );
+}
+
 /**
  * The record-page constellation: a ROS computation graph that reads like
  * a circuit. `live` makes the hub node pulse (session ready).
