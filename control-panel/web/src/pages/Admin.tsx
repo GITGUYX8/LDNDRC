@@ -201,6 +201,21 @@ export function AdminPage() {
     }
   }
 
+  // Hover reject on a pending machine: deny immediately with no reason;
+  // the card's Deny… flow stays for deliberate, reasoned rejections.
+  async function onQuickDeny(id: string) {
+    setBusyNode(id);
+    try {
+      await denyNode(id, "");
+      push("Node denied.");
+      await refresh();
+    } catch (err) {
+      push(err instanceof Error ? err.message : "Deny failed.");
+    } finally {
+      setBusyNode("");
+    }
+  }
+
   async function onStopSession(id: string) {
     setStoppingSession(id);
     try {
@@ -390,7 +405,7 @@ export function AdminPage() {
             <p className="muted small" style={{ margin: 0 }}>
               {nodeCounts.pending
                 ? `${nodeCounts.pending} waiting for approval — click a glowing node`
-                : "every laptop that asks to join appears on the map"}
+                : "drag the canvas to explore · machines ask here"}
             </p>
           </div>
           {loading ? (
@@ -410,6 +425,8 @@ export function AdminPage() {
               selectedId={openNode}
               onSelect={setOpenNode}
               onApprove={(id) => void onApprove(id)}
+              onQuickApprove={(id) => void onApprove(id)}
+              onQuickDeny={(id) => void onQuickDeny(id)}
               onDenyStart={setDenyFor}
               onDenyCancel={() => {
                 setDenyFor("");
