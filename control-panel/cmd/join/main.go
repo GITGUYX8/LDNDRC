@@ -110,17 +110,18 @@ func runTUI(masterFlag, joinKey string) int {
 
 	base := fmt.Sprintf("http://%s", master.Addr())
 	cfg := join.RunConfig{
-		Client:      join.NewClient(base),
-		Hostname:    hostname,
-		OS:          runtime.GOOS,
-		Arch:        runtime.GOARCH,
-		HW:          hw,
-		JoinKey:     joinKey,
-		Master:      master,
-		ControlURL:  base,
-		NeedToolkit: m.NeedToolkit,
-		Timeout:     15 * time.Minute,
-		BundleDir:   os.TempDir(),
+		Client:         join.NewClient(base),
+		Hostname:       hostname,
+		OS:             runtime.GOOS,
+		Arch:           runtime.GOARCH,
+		HW:             hw,
+		JoinKey:        joinKey,
+		Master:         master,
+		ControlURL:     base,
+		NeedToolkit:    m.NeedToolkit,
+		AgentPresentFn: join.AgentPresent,
+		Timeout:        15 * time.Minute,
+		BundleDir:      os.TempDir(),
 	}
 	app := &appModel{m: m, cfg: cfg}
 	p := tea.NewProgram(app)

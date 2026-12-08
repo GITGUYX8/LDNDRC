@@ -148,3 +148,38 @@ func TestRunJoinApprovalTimeout(t *testing.T) {
 		t.Fatal("expected timeout error")
 	}
 }
+
+func TestRunJoinAgentAlreadyPresent(t *testing.T) {
+	ss := &scriptServer{}
+	srv := httptest.NewServer(ss.handler())
+	defer srv.Close()
+	c := NewClient(srv.URL)
+	cfg := runCfg(t, c)
+	agentCalls := 0
+	prev := cfg.AgentFn
+	cfg.AgentFn = func(url, token, node string) error {
+		agentCalls++
+		return prev(url, token, node)
+	}
+	cfg.AgentPresentFn = func() bool { return true }
+
+	msg, err := RunJoin(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "joined!") {
+		t.Fatalf("final message = %q", msg)
+	}
+	if agentCalls != 0 {
+		t.Fatalf("agent installer ran %d times — must be skipped when the agent is already running", agentCalls)
+	}
+	found := false
+	for _, bundle := range ss.uploaded {
+		if strings.Contains(string(bundle), "k3s agent already running") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("bundle must record the skipped install")
+	}
+}

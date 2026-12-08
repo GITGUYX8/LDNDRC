@@ -260,6 +260,25 @@ join_k3s() {
         log "You are on the cluster as a Guest — open the control panel in your browser."
         return 0
     fi
+    # Idempotency guards, before any installer download:
+    # - this laptop already runs the k3s SERVER → it is the master
+    #   itself; never put an agent on top of it.
+    # - a previous session left the agent running → do not re-run the
+    #   k3s installer over an active agent.
+    if systemctl is-active --quiet k3s 2>/dev/null; then
+        log "This laptop already runs the k3s server (the cluster master) — skipping the agent install."
+        sig_resource "k3s-agent" present "k3s server running (this is the master)"
+        write_registries_yaml
+        JOINED=1
+        return 0
+    fi
+    if systemctl is-active --quiet k3s-agent 2>/dev/null; then
+        log "K3s agent already running from a previous session — skipping the installer."
+        sig_resource "k3s-agent" present "agent already running (install skipped)"
+        write_registries_yaml
+        JOINED=1
+        return 0
+    fi
     k3s_url=$(json_str "$POLL_BODY" k3s_url)
     k3s_token=$(json_str "$POLL_BODY" k3s_token)
     # The panel watches for its own node name (ldndrc-<id>) before it can
@@ -301,6 +320,13 @@ write_registries_yaml() {
     local reg_url
     reg_url=$(json_str "$POLL_BODY" registry)
     [ -n "$reg_url" ] || return 0
+    # Idempotency: an existing mirror pointing at the same URL is left alone.
+    if [ -s /etc/rancher/k3s/registries.yaml ] \
+        && grep -q "\"$reg_url\"" /etc/rancher/k3s/registries.yaml 2>/dev/null; then
+        log "Registry mirror already configured for $reg_url — skipping."
+        sig_resource "registry-mirror" present "already configured"
+        return 0
+    fi
     sudo mkdir -p /etc/rancher/k3s 2>/dev/null || true
     if printf 'mirrors:\n  docker.io:\n    endpoint:\n      - "%s"\n' "$reg_url" \
         | sudo tee /etc/rancher/k3s/registries.yaml >/dev/null 2>&1; then
@@ -444,6 +470,15 @@ pre_pull() {
         return 0
     fi
     log "Session image to cache: $image (from $reg_url)"
+    # Idempotency: skip the whole multi-GB download when a previous
+    # session already cached the image. Checked BEFORE the slot wait so a
+    # host that has the image never queues for a pull slot at all.
+    if sudo k3s ctr -n k8s.io images ls 2>/dev/null | grep -q "$image"; then
+        log "Session image already cached — skipping the download entirely."
+        report_pull done
+        sig_resource "session-image" present "already cached"
+        return 0
+    fi
     wait_pull_slot
     report_pull started
     sig_resource "session-image" installing "transferring"

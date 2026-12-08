@@ -3,6 +3,7 @@ package join
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"time"
 )
 
@@ -22,11 +23,22 @@ type RunConfig struct {
 	// SkipNote records why a toolkit install was skipped (test-GPU
 	// override or user decline); emitted to the step log so the skip
 	// is visible, never silent.
-	SkipNote  string
-	AgentFn   func(k3sURL, token, nodeName string) error
-	Timeout   time.Duration
-	Emit      func(string)
-	BundleDir string
+	SkipNote string
+	AgentFn  func(k3sURL, token, nodeName string) error
+	// AgentPresentFn reports that a k3s agent is already installed and
+	// running on this laptop (a previous session). When true the installer
+	// is skipped entirely — no get.k3s.io fetch, no re-run over an active
+	// agent — and the flow goes straight to verifying with the master.
+	AgentPresentFn func() bool
+	Timeout        time.Duration
+	Emit           func(string)
+	BundleDir      string
+}
+
+// AgentPresent is the default presence probe: the k3s-agent service is
+// installed AND active.
+func AgentPresent() bool {
+	return exec.Command("systemctl", "is-active", "--quiet", "k3s-agent").Run() == nil
 }
 
 func (c RunConfig) emit(s string) {
@@ -109,11 +121,20 @@ func RunJoin(ctx context.Context, cfg RunConfig) (string, error) {
 	if agent == nil {
 		agent = InstallAgent
 	}
-	emit("installing k3s agent as " + res.NodeName)
-	if err := agent(res.K3sURL, res.K3sToken, res.NodeName); err != nil {
-		return failWithBundle(cfg, err, append(steps, "agent install: "+err.Error()))
+	present := cfg.AgentPresentFn
+	if present == nil {
+		present = AgentPresent
 	}
-	steps = append(steps, "agent installed, waiting for Ready + label")
+	if present() {
+		emit("k3s agent already running from a previous session — skipping the installer")
+		steps = append(steps, "k3s agent already running (install skipped)")
+	} else {
+		emit("installing k3s agent as " + res.NodeName)
+		if err := agent(res.K3sURL, res.K3sToken, res.NodeName); err != nil {
+			return failWithBundle(cfg, err, append(steps, "agent install: "+err.Error()))
+		}
+		steps = append(steps, "agent installed, waiting for Ready + label")
+	}
 	emit("agent installed, waiting for the master to confirm Ready + label")
 	if err := cfg.Client.WaitJoined(ctx, id, timeout); err != nil {
 		return failWithBundle(cfg, err, append(steps, err.Error()))
