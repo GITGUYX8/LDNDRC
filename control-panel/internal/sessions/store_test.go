@@ -39,9 +39,6 @@ func TestStoreStatusTransitions(t *testing.T) {
 	if session, err = store.SetStatus("alice", session.ID, StatusReady, ""); err != nil {
 		t.Fatal(err)
 	}
-	if session, err = store.SetStatus("alice", session.ID, StatusStopping, ""); err != nil {
-		t.Fatal(err)
-	}
 	if session, err = store.SetStatus("alice", session.ID, StatusStopped, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +90,48 @@ func TestStoreMarksProvisioningFailure(t *testing.T) {
 	if _, err := store.Create("alice"); err == nil {
 		t.Fatal("expected provisioning error")
 	}
-	session := store.List("alice")[0]
+	all := store.AllSessions()
+	if len(all) != 1 {
+		t.Fatalf("sessions = %#v, want the failed record", all)
+	}
+	session := all[0]
 	if session.Status != StatusError || session.Error != "cluster unavailable" {
 		t.Fatalf("unexpected failed session: %#v", session)
+	}
+}
+
+// List and Current must agree about what "current" means: a terminal record
+// is history, not a live session. Before the byUser index was removed they
+// disagreed after Delete.
+func TestListAndCurrentExcludeTerminalSession(t *testing.T) {
+	store := NewStore()
+	session, err := store.Create("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.List("alice"); len(got) != 1 || got[0].ID != session.ID {
+		t.Fatalf("List before delete = %#v, want the active session", got)
+	}
+	if _, err := store.Delete("alice", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.List("alice"); len(got) != 0 {
+		t.Fatalf("List after delete = %#v, want none", got)
+	}
+	if _, err := store.Current("alice"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Current after delete = %v, want ErrNotFound", err)
+	}
+	history := store.History("alice")
+	if len(history) != 1 || history[0].Status != StatusStopped {
+		t.Fatalf("History after delete = %#v, want the stopped record", history)
+	}
+	if _, err := store.Create("alice"); err != nil {
+		t.Fatalf("re-create after delete: %v", err)
+	}
+	if got := store.List("alice"); len(got) != 1 {
+		t.Fatalf("List after re-create = %#v, want one active session", got)
+	}
+	if got := store.History("alice"); len(got) != 2 {
+		t.Fatalf("History after re-create = %#v, want both records", got)
 	}
 }

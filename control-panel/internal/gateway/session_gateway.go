@@ -59,7 +59,7 @@ func NewSessionHandler(authService *auth.Service, store sessionLookup, next http
 			writeGatewayError(w, http.StatusInternalServerError, "session lookup failed")
 			return
 		}
-		if session.Status != sessions.StatusReady {
+		if !session.Status.Ready() {
 			writeGatewayError(w, http.StatusServiceUnavailable, "workspace session is not ready")
 			return
 		}

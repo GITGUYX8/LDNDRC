@@ -5,12 +5,13 @@ package sessions
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/ldndrc/control-panel/internal/jsonstore"
 )
 
 type Status string
@@ -18,10 +19,26 @@ type Status string
 const (
 	StatusProvisioning Status = "provisioning"
 	StatusReady        Status = "ready"
-	StatusStopping     Status = "stopping"
 	StatusStopped      Status = "stopped"
 	StatusError        Status = "error"
 )
+
+// Active reports whether the session is live — provisioned or on its way
+// there. Stopped and errored records are terminal history, not a current
+// session. This is the single definition of "active"; nothing should
+// re-type the terminal test by hand.
+func (s Status) Active() bool {
+	switch s {
+	case StatusProvisioning, StatusReady:
+		return true
+	default:
+		return false
+	}
+}
+
+// Ready reports whether the session is provisioned and able to serve
+// traffic.
+func (s Status) Ready() bool { return s == StatusReady }
 
 // Session identifies one private workspace owned by one user.
 type Session struct {
@@ -36,6 +53,9 @@ type Session struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
+
+// Active reports whether the session is live. See Status.Active.
+func (s Session) Active() bool { return s.Status.Active() }
 
 var (
 	ErrSessionExists = errors.New("user already has an active session")
@@ -65,7 +85,6 @@ type Store struct {
 	mu          sync.RWMutex
 	path        string
 	sessions    map[string]Session
-	byUser      map[string]string
 	provisioner Provisioner
 }
 
@@ -76,7 +95,6 @@ func NewStore() *Store {
 func NewStoreWithProvisioner(provisioner Provisioner) *Store {
 	return &Store{
 		sessions:    make(map[string]Session),
-		byUser:      make(map[string]string),
 		provisioner: provisioner,
 	}
 }
@@ -93,32 +111,26 @@ func NewStoreWithProvisionerAndPath(provisioner Provisioner, path string) (*Stor
 	s := &Store{
 		path:        path,
 		sessions:    make(map[string]Session),
-		byUser:      make(map[string]string),
 		provisioner: provisioner,
 	}
 	if path == "" {
 		return s, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return s, nil
-		}
-		return nil, fmt.Errorf("read sessions db: %w", err)
-	}
 	var saved struct {
 		Sessions map[string]Session `json:"sessions"`
 	}
-	if err := json.Unmarshal(data, &saved); err != nil {
+	if err := jsonstore.Load(path, &saved); err != nil {
+		if os.IsNotExist(err) {
+			return s, nil
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return nil, fmt.Errorf("read sessions db: %w", err)
+		}
 		return nil, fmt.Errorf("parse sessions db: %w", err)
 	}
 	for id, session := range saved.Sessions {
 		s.sessions[id] = session
-		if session.Status != StatusStopped && session.Status != StatusError {
-			if _, taken := s.byUser[session.Username]; !taken {
-				s.byUser[session.Username] = id
-			}
-		}
 	}
 	return s, nil
 }
@@ -133,8 +145,7 @@ func (s *Store) Reconcile(exists func(Session) bool) (adopted, tombstoned int) {
 	s.mu.RLock()
 	live := make([]Session, 0, len(s.sessions))
 	for _, session := range s.sessions {
-		switch session.Status {
-		case StatusProvisioning, StatusReady, StatusStopping:
+		if session.Active() {
 			live = append(live, session)
 		}
 	}
@@ -151,19 +162,16 @@ func (s *Store) Reconcile(exists func(Session) bool) (adopted, tombstoned int) {
 	return adopted, tombstoned
 }
 
-// saveLocked writes the full session map. Caller must hold the lock,
+// saveLocked writes the full session map, atomically replacing the file so a
+// torn write can never leave a corrupt database. Caller must hold the lock,
 // mirroring the nodes store pattern.
 func (s *Store) saveLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	data, err := json.Marshal(struct {
+	return jsonstore.Save(s.path, struct {
 		Sessions map[string]Session `json:"sessions"`
 	}{Sessions: s.sessions})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(s.path, data, 0o600)
 }
 
 func (s *Store) Create(username string) (Session, error) {
@@ -172,9 +180,8 @@ func (s *Store) Create(username string) (Session, error) {
 	}
 
 	s.mu.Lock()
-	if id, ok := s.byUser[username]; ok {
-		existing := s.sessions[id]
-		if existing.Status != StatusStopped && existing.Status != StatusError {
+	for _, existing := range s.sessions {
+		if existing.Username == username && existing.Active() {
 			s.mu.Unlock()
 			return Session{}, ErrSessionExists
 		}
@@ -201,15 +208,8 @@ func (s *Store) Create(username string) (Session, error) {
 		UpdatedAt:    now,
 	}
 	s.sessions[id] = session
-	prevID, hadPrev := s.byUser[username]
-	s.byUser[username] = id
 	if err := s.saveLocked(); err != nil {
 		delete(s.sessions, id)
-		if hadPrev {
-			s.byUser[username] = prevID
-		} else {
-			delete(s.byUser, username)
-		}
 		s.mu.Unlock()
 		return Session{}, fmt.Errorf("persist session: %w", err)
 	}
@@ -225,14 +225,20 @@ func (s *Store) Create(username string) (Session, error) {
 	return session, nil
 }
 
+// List returns the user's active session — the same definition of "current"
+// as Current. A terminal record is history, not a current session, so List
+// and Current can never disagree. Users have at most one active session;
+// the slice shape is kept for the API.
 func (s *Store) List(username string) []Session {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	id, ok := s.byUser[username]
-	if !ok {
-		return []Session{}
+	out := make([]Session, 0, 1)
+	for _, sess := range s.sessions {
+		if sess.Username == username && sess.Active() {
+			out = append(out, sess)
+		}
 	}
-	return []Session{s.sessions[id]}
+	return out
 }
 
 // History returns every session record for a user across their lifetime —
@@ -298,15 +304,29 @@ func (s *Store) Get(username, id string) (Session, error) {
 	return session, nil
 }
 
-// Current returns the authenticated user's active session.
+// Current returns the authenticated user's active session. There is no
+// ownership index to drift: the map is scanned for an active record, the
+// same predicate List uses.
 func (s *Store) Current(username string) (Session, error) {
 	s.mu.RLock()
-	id, ok := s.byUser[username]
-	if !ok {
+	var session Session
+	found := false
+	for _, sess := range s.sessions {
+		if sess.Username != username || !sess.Active() {
+			continue
+		}
+		// Invariant: at most one active session per user. If a hand-edited
+		// database ever holds more, pick the newest deterministically.
+		if !found || sess.CreatedAt.After(session.CreatedAt) {
+			session = sess
+			found = true
+		}
+	}
+	if !found {
 		s.mu.RUnlock()
 		return Session{}, ErrNotFound
 	}
-	session := s.sessions[id]
+	id := session.ID
 	provisioner := s.provisioner
 	s.mu.RUnlock()
 	if statusProvider, ok := provisioner.(StatusProvider); ok && session.Status == StatusProvisioning {
@@ -320,9 +340,6 @@ func (s *Store) Current(username string) (Session, error) {
 				return Session{}, err
 			}
 		}
-	}
-	if session.Status == StatusStopped || session.Status == StatusError {
-		return Session{}, ErrNotFound
 	}
 	return session, nil
 }
@@ -376,7 +393,7 @@ func (s *Store) Delete(username, id string) (Session, error) {
 func (s *Store) nextDomainIDLocked() (int, error) {
 	used := make(map[int]bool)
 	for _, session := range s.sessions {
-		if session.Status != StatusStopped && session.Status != StatusError {
+		if session.Active() {
 			used[session.RosDomainID] = true
 		}
 	}
@@ -391,11 +408,9 @@ func (s *Store) nextDomainIDLocked() (int, error) {
 func validTransition(from, to Status) bool {
 	switch from {
 	case StatusProvisioning:
-		return to == StatusReady || to == StatusError || to == StatusStopping || to == StatusStopped
+		return to == StatusReady || to == StatusError || to == StatusStopped
 	case StatusReady:
-		return to == StatusStopping || to == StatusError || to == StatusStopped
-	case StatusStopping:
-		return to == StatusStopped || to == StatusError
+		return to == StatusError || to == StatusStopped
 	default:
 		return false
 	}

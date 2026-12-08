@@ -259,7 +259,7 @@ func TestRequestedRoleFromHostname(t *testing.T) {
 	}
 }
 
-func TestRejectAdmitsAsGuest(t *testing.T) {
+func TestAdmitAsGuest(t *testing.T) {
 	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestRejectAdmitsAsGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Reject(n.ID)
+	got, err := s.AdmitAsGuest(n.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestLegacyRecordsDeriveRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, _, _ := s.Register("guest-9", "linux", "amd64", 12, 32, "")
-	if _, err := s.Reject(n.ID); err != nil {
+	if _, err := s.AdmitAsGuest(n.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Hand-rewind Role to simulate a pre-role database record.

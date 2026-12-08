@@ -7,17 +7,17 @@
 package nodes
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/ldndrc/control-panel/internal/jsonstore"
 )
 
 // Status is the lifecycle state of a join request.
@@ -47,10 +47,10 @@ const (
 
 // Pull events accepted by MarkPull (the wire values of the pull-status API).
 const (
-	PullEventStarted   = "started"
-	PullEventProgress  = "progress"
-	PullEventDone      = "done"
-	PullEventFailed    = "failed"
+	PullEventStarted  = "started"
+	PullEventProgress = "progress"
+	PullEventDone     = "done"
+	PullEventFailed   = "failed"
 )
 
 // PullStaleAfter is how long a "pulling" report stays active. A host that
@@ -136,6 +136,7 @@ var (
 	ErrInvalidStatus    = errors.New("invalid node status transition")
 	ErrInvalidInput     = errors.New("hostname, cpu and ram_gb are required")
 	ErrInvalidPullEvent = errors.New("invalid pull event")
+	ErrNoMinter         = errors.New("no token minter configured")
 )
 
 // Store persists join requests as a JSON file with atomic writes.
@@ -149,17 +150,17 @@ type Store struct {
 // NewStore loads the store from path, starting empty when the file is absent.
 func NewStore(path string) (*Store, error) {
 	s := &Store{path: path, nodes: make(map[string]*Node), byFingerprint: make(map[string]string)}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return s, nil
-		}
-		return nil, fmt.Errorf("read nodes db: %w", err)
-	}
 	var saved struct {
 		Nodes map[string]*Node `json:"nodes"`
 	}
-	if err := json.Unmarshal(data, &saved); err != nil {
+	if err := jsonstore.Load(path, &saved); err != nil {
+		if os.IsNotExist(err) {
+			return s, nil
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return nil, fmt.Errorf("read nodes db: %w", err)
+		}
 		return nil, fmt.Errorf("parse nodes db: %w", err)
 	}
 	for id, n := range saved.Nodes {
@@ -228,31 +229,32 @@ func (s *Store) List() []Node {
 	return out
 }
 
-// Approve moves pending (or expired) requests to approved, granting the
-// requested role and resetting any prior mint so a fresh token is issued
-// on the next poll.
+// Approve moves pending (or expired) requests to approved as a host,
+// resetting any prior mint so a fresh token is issued on the next poll.
 func (s *Store) Approve(id string) (Node, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n, ok := s.nodes[id]
-	if !ok {
-		return Node{}, ErrNotFound
+	s.mu.RLock()
+	var role Role
+	if n, ok := s.nodes[id]; ok {
+		role = n.Role
 	}
-	if n.Status != StatusPending && n.Status != StatusExpired {
-		return Node{}, fmt.Errorf("%w: cannot approve from %s", ErrInvalidStatus, n.Status)
-	}
-	n.Status = StatusApproved
-	n.ApprovedAt = time.Now().UTC()
-	n.TokenID = ""
-	n.Token = ""
-	n.MintedAt = time.Time{}
-	n.Reason = ""
-	return *n, s.saveLocked()
+	s.mu.RUnlock()
+	// Approve honors the requested role: a guest-suggested laptop approved
+	// by mistake must stay browser-only, never attempt a host install on
+	// under-spec hardware. Downgrade to guest goes through AdmitAsGuest.
+	// (grant re-checks existence and status under the write lock.)
+	return s.grant(id, role)
 }
 
-// Reject downgrades a pending request: the machine still joins the
-// cluster, but as a guest (browser-only member) instead of a host.
-func (s *Store) Reject(id string) (Node, error) {
+// AdmitAsGuest admits a pending (or expired) request as a browser-only
+// guest: the machine still joins the cluster, but as a guest (browser-only
+// member) instead of a host. Guests never receive k3s credentials.
+func (s *Store) AdmitAsGuest(id string) (Node, error) { return s.grant(id, RoleGuest) }
+
+// grant moves a pending (or expired) request to approved with the given
+// role, resetting any prior mint so a fresh token is issued on the next
+// poll. The operator decides host vs guest here; registration only
+// suggests a role from the hostname prefix.
+func (s *Store) grant(id string, role Role) (Node, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n, ok := s.nodes[id]
@@ -260,10 +262,10 @@ func (s *Store) Reject(id string) (Node, error) {
 		return Node{}, ErrNotFound
 	}
 	if n.Status != StatusPending && n.Status != StatusExpired {
-		return Node{}, fmt.Errorf("%w: cannot reject from %s", ErrInvalidStatus, n.Status)
+		return Node{}, fmt.Errorf("%w: cannot grant %s from %s", ErrInvalidStatus, role, n.Status)
 	}
 	n.Status = StatusApproved
-	n.Role = RoleGuest
+	n.Role = role
 	n.ApprovedAt = time.Now().UTC()
 	n.TokenID = ""
 	n.Token = ""
@@ -290,6 +292,8 @@ func (s *Store) Deny(id, reason string) (Node, error) {
 
 // MarkMinted records that a token was issued, storing the credential so
 // later approved polls can serve it without re-minting (TTL-guarded).
+// Only an approved (pre-join) node may hold a mint: a denied, joined or
+// otherwise closed record must never be handed credentials.
 func (s *Store) MarkMinted(id, tokenID, token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -297,10 +301,57 @@ func (s *Store) MarkMinted(id, tokenID, token string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	if n.Status != StatusApproved {
+		return fmt.Errorf("%w: cannot mint from %s", ErrInvalidStatus, n.Status)
+	}
+	return s.setMintedLocked(n, tokenID, token)
+}
+
+// setMintedLocked stores the freshly minted credential. The caller holds
+// s.mu and has already validated the node's status.
+func (s *Store) setMintedLocked(n *Node, tokenID, token string) error {
 	n.TokenID = tokenID
 	n.Token = token
 	n.MintedAt = time.Now().UTC()
 	return s.saveLocked()
+}
+
+// ClaimJoin returns the join credential for an approved host: it serves
+// the stored token while that is still fresh, otherwise it mints a new one
+// and records it. This is the single owner of token policy — re-polls after
+// the minting response was missed (script re-run, killed terminal, rate
+// limit) get the same stored credential instead of a fresh approval.
+//
+// The store lock is held across the mint so concurrent polls agree on one
+// credential. Nodes that cannot join as hosts — pending, denied, expired,
+// joined, or guest-admitted — are refused rather than silently minted.
+func (s *Store) ClaimJoin(ctx context.Context, id string, minter Minter) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.nodes[id]
+	if !ok {
+		return "", ErrNotFound
+	}
+	if n.Status != StatusApproved {
+		return "", fmt.Errorf("%w: cannot claim join token from %s", ErrInvalidStatus, n.Status)
+	}
+	if n.Role != RoleHost {
+		return "", fmt.Errorf("%w: %s nodes get no join token", ErrInvalidStatus, n.Role)
+	}
+	if n.freshToken(time.Now()) {
+		return n.Token, nil
+	}
+	if minter == nil {
+		return "", ErrNoMinter
+	}
+	token, tokenID, err := minter.MintToken(ctx, n.NodeName, "ldndrc-"+n.ID)
+	if err != nil {
+		return "", fmt.Errorf("mint join token: %w", err)
+	}
+	if err := s.setMintedLocked(n, tokenID, token); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 // MarkJoined records that the node is Ready and labeled in the cluster.
@@ -377,6 +428,14 @@ func (n *Node) freshPulling(now time.Time) bool {
 		now.Sub(n.PullAt) <= PullStaleAfter
 }
 
+// freshToken reports whether the stored credential is present and still
+// inside TokenTTL. ExpireIfElapsed flips a node past this same window to
+// expired; the two predicates must stay in step.
+func (n *Node) freshToken(now time.Time) bool {
+	return n.TokenID != "" && n.Token != "" && !n.MintedAt.IsZero() &&
+		now.Sub(n.MintedAt) <= TokenTTL
+}
+
 // ExpireIfElapsed moves approved+minted records past the token TTL to
 // expired. Returns true when the status changed.
 func (s *Store) ExpireIfElapsed(id string, now time.Time) (bool, error) {
@@ -426,53 +485,10 @@ func (s *Store) ReplaceResources(id string, items []ResourceCheck) (Node, error)
 	return *n, s.saveLocked()
 }
 
-// MaxDiagnosticsBytes caps uploaded bundles (1MB — text only).
-const MaxDiagnosticsBytes = 1 << 20
-
-// SaveDiagnostics stores a laptop-uploaded diagnostics bundle next to the
-// DB. Bundles contain no secrets by construction (the join binary excludes
-// tokens), so file permissions mirror the DB file.
-func (s *Store) SaveDiagnostics(id string, r io.Reader) error {
-	s.mu.RLock()
-	_, ok := s.nodes[id]
-	s.mu.RUnlock()
-	if !ok {
-		return ErrNotFound
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), "diag-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := io.Copy(tmp, r); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, filepath.Join(filepath.Dir(s.path), id+".diagnostics.txt"))
-}
-
 func (s *Store) saveLocked() error {
-	data, err := json.MarshalIndent(struct {
+	return jsonstore.Save(s.path, struct {
 		Nodes map[string]*Node `json:"nodes"`
-	}{s.nodes}, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	}{s.nodes})
 }
 
 func fingerprint(n *Node) string {

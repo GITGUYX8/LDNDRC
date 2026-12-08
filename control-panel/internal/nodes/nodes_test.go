@@ -55,6 +55,80 @@ func TestMintTokenFailsWithoutCA(t *testing.T) {
 	}
 }
 
+func TestClaimJoinServesStoredTokenAndRejectsClosedNodes(t *testing.T) {
+	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	minter, _ := testMinter(t)
+	n, _, err := s.Register("laptop-a", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimJoin(context.Background(), n.ID, minter); err == nil {
+		t.Fatal("pending node must not receive a token")
+	}
+	if _, err := s.Approve(n.ID); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.ClaimJoin(context.Background(), n.ID, minter)
+	if err != nil || first == "" {
+		t.Fatalf("first claim = %q, %v", first, err)
+	}
+	again, err := s.ClaimJoin(context.Background(), n.ID, minter)
+	if err != nil || again != first {
+		t.Fatalf("re-poll must serve the stored token: %q, %v (want %q)", again, err, first)
+	}
+	stored, _ := s.Get(n.ID)
+	if stored.TokenID == "" || stored.Token != first || stored.MintedAt.IsZero() {
+		t.Fatalf("claim must record the mint: %#v", stored)
+	}
+	if err := s.MarkJoined(n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimJoin(context.Background(), n.ID, minter); err == nil {
+		t.Fatal("joined node must not receive a token")
+	}
+}
+
+func TestClaimJoinRefusesGuests(t *testing.T) {
+	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	minter, _ := testMinter(t)
+	n, _, err := s.Register("guest-x", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AdmitAsGuest(n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimJoin(context.Background(), n.ID, minter); err == nil {
+		t.Fatal("guest admission must never receive k3s credentials")
+	}
+}
+
+func TestMarkMintedRequiresApproval(t *testing.T) {
+	s, err := NewStore(filepath.Join(t.TempDir(), "nodes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := s.Register("laptop-a", "linux", "amd64", 12, 32, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkMinted(n.ID, "tok1", "K10ca::tok.secret"); err == nil {
+		t.Fatal("pending node must not be marked minted")
+	}
+	if _, err := s.Deny(n.ID, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkMinted(n.ID, "tok1", "K10ca::tok.secret"); err == nil {
+		t.Fatal("denied node must not be marked minted")
+	}
+}
+
 func readyNode(name string, ready bool) *corev1.Node {
 	status := corev1.ConditionFalse
 	if ready {
