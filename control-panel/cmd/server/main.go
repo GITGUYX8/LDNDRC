@@ -127,8 +127,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid CONTROL_PANEL_PORT %q: %v", port, err)
 	}
+	// The LAN IP is resolved from the routing table first so the mDNS
+	// advertiser can pin it — inside the pod netns the lib cannot
+	// enumerate host interfaces on its own (seen live 2026-12-08).
+	lanIP := discovery.LANIP()
 	if advertiseMDNS() {
-		adv, err := discovery.Start("", portNum, discovery.TXTRecords())
+		adv, err := discovery.Start("", portNum, discovery.TXTRecords(), lanIP)
 		if err != nil {
 			// Discovery degrades to MASTER_IP fallback — never crash the
 			// control plane over mDNS (e.g. pod netns without multicast).
@@ -141,7 +145,7 @@ func main() {
 	// LAN address, resolved from the routing table at startup — DHCP
 	// drift (CP-42) broke hardcoded values on every lease change. An
 	// explicit env value still wins.
-	if lanIP := discovery.LANIP(); lanIP != "" {
+	if lanIP != "" {
 		if os.Getenv("K3S_JOIN_URL") == "" {
 			os.Setenv("K3S_JOIN_URL", "https://"+lanIP+":6443")
 			log.Printf("K3S_JOIN_URL auto-derived from LAN address %s", lanIP)

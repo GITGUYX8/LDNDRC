@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/mdns"
@@ -20,9 +22,10 @@ func (m Master) Addr() string {
 	return fmt.Sprintf("%s:%d", m.Host, m.Port)
 }
 
-// DiscoverMaster finds the master via mDNS, falling back to MASTER_IP env
-// or the -master flag value. mDNS absence never errors — it just yields
-// the fallback (managed Wi-Fi often blocks multicast).
+// DiscoverMaster finds the master via mDNS, falling back to MASTER_IP env,
+// the -master flag value, the cluster-network panel domain, or the onboarding
+// hotspot's default gateway (the master hosts the AP). Every failure is
+// silent — the TUI shows its manual-entry card when all probes miss.
 func DiscoverMaster(flagMaster string, port int) Master {
 	if flagMaster != "" {
 		return Master{Host: flagMaster, Port: port}
@@ -33,7 +36,43 @@ func DiscoverMaster(flagMaster string, port int) Master {
 	if host, ok := browseMDNS(port); ok {
 		return Master{Host: host, Port: port}
 	}
+	// Cluster-network panel domain: works when the laptop is already on
+	// the cluster Wi-Fi (control.ros-platform.local resolves there).
+	if probeHTTP("control.ros-platform.local", 8082) || probeHTTP("control.ros-platform.local", 443) {
+		return Master{Host: "control.ros-platform.local", Port: port}
+	}
+	// Onboarding hotspot: the master hosts the AP, so the default gateway
+	// is the master itself.
+	if gw := defaultGateway(); gw != "" && gw != "192.168.1.1" {
+		return Master{Host: gw, Port: port}
+	}
 	return Master{Port: port}
+}
+
+// probeHTTP checks the panel answers on host:port.
+func probeHTTP(host string, port int) bool {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, fmt.Sprint(port)), 3*time.Second)
+	if err != nil {
+		return false
+	}
+	return conn.Close() == nil
+}
+
+// defaultGateway returns the first default-route gateway.
+func defaultGateway() string {
+	out, err := exec.Command("ip", "route", "show", "default").Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		for i, w := range f {
+			if w == "via" && i+1 < len(f) {
+				return f[i+1]
+			}
+		}
+	}
+	return ""
 }
 
 func browseMDNS(port int) (string, bool) {

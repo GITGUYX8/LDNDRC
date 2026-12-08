@@ -122,6 +122,14 @@ decision_line() {
 }
 
 # --- Find the control panel ---------------------------------------------
+# Probes a candidate panel URL: the panel answers /healthz with 200.
+probe_panel() {
+    [ -n "$1" ] || return 1
+    # -k: the panel serves the locally-issued CA; the probe is only a
+    # reachability check, and joining laptops do not have the CA yet.
+    curl -sk -m 3 -o /dev/null -w '%{http_code}' "$1/healthz" 2>/dev/null | grep -q '^200$'
+}
+
 discover_master() {
     if [ -n "${PANEL_URL:-}" ]; then
         printf '%s\n' "${PANEL_URL%/}"
@@ -137,6 +145,22 @@ discover_master() {
             return 0
         fi
     fi
+    # Layered fallbacks (each verified against /healthz) so the script
+    # never has to ask on the networks it is designed for:
+    # 1. the cluster-network domain (works after the Wi-Fi switch)
+    # 2. the onboarding hotspot's default gateway — the master hosts the AP
+    # 3. the master's mDNS hostname
+    local gw cand
+    for cand in "https://control.ros-platform.local" \
+        "http://$(ip route 2>/dev/null | awk '/default/ {print $3; exit}'):8082" \
+        "http://ldndrc-master.local:8082"; do
+        [ -n "$cand" ] || continue
+        if probe_panel "$cand"; then
+            log "Panel found at $cand"
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
     return 1
 }
 
@@ -153,7 +177,7 @@ register() {
         "$([ "$HAS_GPU" -ge 1 ] && echo nvidia || echo none)" "${JOIN_KEY:-}")
 
     for attempt in 1 2 3; do
-        resp=$(curl -sS -m 10 -w '\n%{http_code}' -X POST \
+        resp=$(curl -sS $CURL_TLS -m 10 -w '\n%{http_code}' -X POST \
             -H 'Content-Type: application/json' -d "$payload" \
             "$PANEL_URL/api/nodes/register" 2>&1) || {
             log "register attempt $attempt failed: $(printf '%s' "$resp" | head -n 1)"
@@ -184,7 +208,7 @@ register() {
 wait_approval() {
     local deadline=$((SECONDS + ENROLL_TIMEOUT)) code status resp
     while [ "$SECONDS" -lt "$deadline" ]; do
-        if ! resp=$(curl -sS -m 10 -w '\n%{http_code}' "$PANEL_URL/api/nodes/$NODE_ID" 2>/dev/null); then
+        if ! resp=$(curl -sS $CURL_TLS -m 10 -w '\n%{http_code}' "$PANEL_URL/api/nodes/$NODE_ID" 2>/dev/null); then
             sleep 5
             continue
         fi
@@ -256,7 +280,7 @@ join_k3s() {
     # console shows the machine joined, and stop before any k3s install.
     if [ "$(json_str "$POLL_BODY" role)" = guest ]; then
         log "Admitted as a GUEST (browser-only) — the host role was not granted."
-        curl -sS -m 10 -X POST "$PANEL_URL/api/nodes/$NODE_ID/confirm-join" >/dev/null 2>&1 || true
+        curl -sS $CURL_TLS -m 10 -X POST "$PANEL_URL/api/nodes/$NODE_ID/confirm-join" >/dev/null 2>&1 || true
         log "You are on the cluster as a Guest — open the control panel in your browser."
         return 0
     fi
@@ -350,7 +374,7 @@ wait_pull_slot() {
     local deadline=$((SECONDS + ${IMAGE_PULL_WAIT:-1800})) resp code body can pos
     deadline=$(( deadline > 60 ? deadline : 60 ))
     while [ "$SECONDS" -lt "$deadline" ]; do
-        if ! resp=$(curl -sS -m 10 -w '\n%{http_code}' "$PANEL_URL/api/nodes/$NODE_ID" 2>/dev/null); then
+        if ! resp=$(curl -sS $CURL_TLS -m 10 -w '\n%{http_code}' "$PANEL_URL/api/nodes/$NODE_ID" 2>/dev/null); then
             sleep 5
             continue
         fi
@@ -372,7 +396,7 @@ wait_pull_slot() {
 }
 
 report_pull() {
-    curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
+    curl -sS $CURL_TLS -m 10 -X POST -H 'Content-Type: application/json' \
         -d "{\"event\":\"$1\",\"progress\":${2:-0}}" \
         "$PANEL_URL/api/nodes/$NODE_ID/pull-status" >/dev/null 2>&1 || true
 }
@@ -403,7 +427,7 @@ report_resources() {
         }
         END { print o }
         ' "$RES_FILE" 2>/dev/null)
-    curl -sS -m 10 -X POST -H 'Content-Type: application/json' \
+    curl -sS $CURL_TLS -m 10 -X POST -H 'Content-Type: application/json' \
         -d "{\"resources\":[${payload}]}" \
         "$PANEL_URL/api/nodes/$NODE_ID/resources" >/dev/null 2>&1 || true
 }
@@ -579,6 +603,13 @@ main() {
         [ -n "$PANEL_URL" ] || die "no panel URL given"
         PANEL_URL="${PANEL_URL%/}"
     fi
+    # The panel serves the locally-issued CA (not in public trust stores);
+    # joining laptops therefore opt out of TLS verification for the panel
+    # API only when the panel URL is https.
+    CURL_TLS=""
+    case "$PANEL_URL" in
+        https:*) CURL_TLS="-k" ;;
+    esac
     log "Control panel: $PANEL_URL"
 
     if ! register; then

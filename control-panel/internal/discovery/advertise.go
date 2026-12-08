@@ -10,6 +10,7 @@ package discovery
 import (
 	"fmt"
 	"log"
+	"net"
 	"os"
 
 	"github.com/hashicorp/mdns"
@@ -27,7 +28,11 @@ type Advertiser struct {
 // Start begins advertising instance on port with TXT records. Callers must
 // call Shutdown. An error starting (e.g. no multicast route) is returned
 // for the caller to log — discovery degrades to MASTER_IP fallback.
-func Start(instance string, port int, txt []string) (*Advertiser, error) {
+//
+// ip pins the advertised address: inside a container netns the mDNS lib
+// often cannot enumerate host interfaces ("could not determine host IP
+// addresses"), so callers pass the LAN IP resolved from the routing table.
+func Start(instance string, port int, txt []string, ip string) (*Advertiser, error) {
 	if instance == "" {
 		host, err := os.Hostname()
 		if err != nil {
@@ -35,7 +40,16 @@ func Start(instance string, port int, txt []string) (*Advertiser, error) {
 		}
 		instance = host
 	}
-	service, err := mdns.NewMDNSService(instance, ServiceType, "", "", port, nil, txt)
+	// Pin the advertised address: inside the pod netns the lib's own
+	// interface enumeration fails ("could not determine host IP
+	// addresses"), so callers pass the LAN IP resolved from the routes.
+	var ips []net.IP
+	if ip != "" {
+		if parsed := net.ParseIP(ip); parsed != nil {
+			ips = []net.IP{parsed}
+		}
+	}
+	service, err := mdns.NewMDNSService(instance, ServiceType, "", instance, port, ips, txt)
 	if err != nil {
 		return nil, fmt.Errorf("mdns service: %w", err)
 	}

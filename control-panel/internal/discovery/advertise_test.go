@@ -23,7 +23,7 @@ func TestTXTRecords(t *testing.T) {
 }
 
 func TestAdvertiseAndBrowse(t *testing.T) {
-	adv, err := Start("test-master", 18082, TXTRecords())
+	adv, err := Start("test-master", 18082, TXTRecords(), "")
 	if err != nil {
 		t.Skipf("multicast unavailable in this sandbox: %v", err)
 	}
