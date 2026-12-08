@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 
 	"github.com/hashicorp/mdns"
 )
@@ -49,7 +50,13 @@ func Start(instance string, port int, txt []string, ip string) (*Advertiser, err
 			ips = []net.IP{parsed}
 		}
 	}
-	service, err := mdns.NewMDNSService(instance, ServiceType, "", instance, port, ips, txt)
+	// hostName must be a FQDN (hashicorp/mdns validates the trailing
+	// dot); the instance hostname is bare, so give it a .local. suffix.
+	hostName := instance
+	if !strings.HasSuffix(hostName, ".") {
+		hostName = hostName + ".local."
+	}
+	service, err := mdns.NewMDNSService(instance, ServiceType, "", hostName, port, ips, txt)
 	if err != nil {
 		return nil, fmt.Errorf("mdns service: %w", err)
 	}
