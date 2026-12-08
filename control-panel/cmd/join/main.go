@@ -1,7 +1,7 @@
 // Command ldndrc-join onboards a laptop as a cluster Host.
 //
-// Default mode is the keyboard-driven terminal UI; --plain reproduces the
-// join-cluster.sh log lines byte-for-byte for scripts and CI.
+// Default mode is the keyboard-driven terminal UI; --plain emits the fixed
+// oracle lines pinned byte-for-byte in internal/join/hardware_test.go.
 package main
 
 import (
@@ -28,10 +28,10 @@ func main() {
 	os.Exit(runTUI(*masterFlag, *joinKey))
 }
 
-// runPlain mirrors join-cluster.sh: one detection line, one decision line,
-// exit 0 either way (guests just use the browser). Only the hardware gates
-// (CPU/RAM/GPU/driver) apply here — disk, sudo, and network are TUI-mode
-// pre-flight rows, and the script never checked them.
+// runPlain mirrors the fixed plain contract (hardware_test.go): one detection
+// line, one decision line, exit 0 either way (guests just use the browser).
+// Only the hardware gates (CPU/RAM/GPU/driver) apply here — disk, sudo, and
+// network are TUI-mode pre-flight rows, and the legacy script never checked them.
 func runPlain() int {
 	th := join.DefaultThresholds()
 	hw := join.Detect()
@@ -68,9 +68,8 @@ func (a *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		go func() {
 			emit := func(s string) { a.p.Send(join.StepMsg(s)) }
 			final, err := join.RunJoin(context.Background(), cfgWithEmit(cfg, emit))
-			if err != nil {
-				a.p.Send(join.DoneMsgS("failed: " + err.Error()))
-				return
+			if err != nil && final == "" {
+				final = "failed: " + err.Error()
 			}
 			a.p.Send(join.DoneMsgS(final))
 		}()

@@ -47,34 +47,79 @@ func (c RunConfig) emit(s string) {
 	}
 }
 
-// RunJoin executes register → approval wait → install → join confirm,
-// then writes the diagnostics bundle (always local; uploaded only when the
-// polls proved the network healthy). It returns the Done-screen message.
+// OutcomeKind classifies how a join run ended.
+type OutcomeKind int
+
+const (
+	OutcomeFailed OutcomeKind = iota
+	OutcomeHostJoined
+	OutcomeGuestJoined
+)
+
+// Outcome is the terminal result of a join run. ID and NodeName come from
+// the master (the ldndrc- prefix is minted server-side); NodeName is empty
+// for guests, which never become k3s nodes. NetworkHealthy records whether
+// the approval poll proved the master reachable, which is what gates
+// diagnostics upload.
+type Outcome struct {
+	Kind           OutcomeKind
+	Err            error // failure cause; non-nil only when Kind == OutcomeFailed
+	ID             string
+	NodeName       string
+	NetworkHealthy bool
+}
+
+// stepLog is the single journal: every line is appended to Steps (for the
+// diagnostics bundle) and emitted to the TUI at the same time.
+type stepLog struct {
+	cfg   RunConfig
+	steps []string
+}
+
+func (l *stepLog) step(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	l.steps = append(l.steps, msg)
+	l.cfg.emit(msg)
+}
+
+// RunJoin executes register → approval wait → install → join confirm, then
+// reports the outcome: the diagnostics bundle is always written locally and
+// uploaded whenever the master proved reachable. It returns the Done-screen
+// message and, on failure, the cause.
 func RunJoin(ctx context.Context, cfg RunConfig) (string, error) {
+	log := &stepLog{cfg: cfg}
+	outcome := run(ctx, cfg, log)
+	return report(cfg, log.steps, outcome)
+}
+
+func run(ctx context.Context, cfg RunConfig, log *stepLog) Outcome {
 	timeout := cfg.Timeout
 	if timeout == 0 {
 		timeout = 15 * time.Minute
 	}
-	emit := cfg.emit
 
-	emit("registering with master " + cfg.Master.Addr())
+	log.step("registering with master %s", cfg.Master.Addr())
 	id, err := cfg.Client.Register(ctx, Fingerprint{
 		Hostname: cfg.Hostname, OS: cfg.OS, Arch: cfg.Arch,
 		CPU: cfg.HW.CPU, RAMGB: cfg.HW.RAMGB, GPU: cfg.HW.GPU, JoinKey: cfg.JoinKey,
 	})
 	if err != nil {
-		return failWithBundle(cfg, err, []string{"register failed: " + err.Error()})
+		log.step("register failed: %v", err)
+		return Outcome{Kind: OutcomeFailed, Err: err}
 	}
-	emit("registered as " + id)
-	emit(fmt.Sprintf("waiting for operator approval at %s (polling every 5s)", cfg.ControlURL))
+	log.step("registered as %s", id)
+	log.step("waiting for operator approval at %s (polling every 5s)", cfg.ControlURL)
 
 	res, err := cfg.Client.WaitApproval(ctx, id, timeout)
-	networkHealthy := err == nil
 	if err != nil {
-		return failWithBundle(cfg, err, []string{"registered as " + id, "approval wait: " + err.Error()})
+		log.step("approval wait: %v", err)
+		return Outcome{Kind: OutcomeFailed, Err: err, ID: id}
 	}
-	steps := []string{"registered as " + id, "approved"}
-	bundle := Bundle{Hostname: cfg.Hostname, OS: cfg.OS, Steps: steps}
+	// The approval poll is the reachability proof that gates uploads. A
+	// denial means the operator already made the call; don't ship a bundle
+	// they did not ask for.
+	networkHealthy := res.Status != "denied"
+	out := Outcome{ID: id, NetworkHealthy: networkHealthy}
 
 	switch res.Status {
 	case "denied":
@@ -82,40 +127,49 @@ func RunJoin(ctx context.Context, cfg RunConfig) (string, error) {
 		if res.Reason != "" {
 			msg += ": " + res.Reason
 		}
-		return failWithBundle(cfg, fmt.Errorf("%s", msg), append(steps, msg))
+		log.step("%s", msg)
+		out.Kind, out.Err = OutcomeFailed, fmt.Errorf("%s", msg)
+		return out
 	case "joined":
-		return doneWithBundle(cfg, id, bundle, append(steps, "already joined"), networkHealthy)
+		log.step("already joined")
+		out.Kind, out.NodeName = OutcomeHostJoined, res.NodeName
+		return out
 	}
 	if res.Role == "guest" {
 		// Rejected as a host but admitted as a guest: the machine joins
 		// browser-only — no k3s agent, no NVIDIA toolkit, no workloads.
-		emit("admitted as guest (browser-only) — host role not granted")
-		steps = append(steps, "admitted as guest (browser-only)")
+		log.step("admitted as guest (browser-only) — host role not granted")
 		if err := cfg.Client.ConfirmJoin(ctx, id); err != nil {
-			return failWithBundle(cfg, err, append(steps, "join confirm: "+err.Error()))
+			log.step("join confirm: %v", err)
+			out.Kind, out.Err = OutcomeFailed, err
+			return out
 		}
-		steps = append(steps, "joined")
-		return doneGuestWithBundle(cfg, id, bundle, steps, networkHealthy)
+		log.step("joined")
+		out.Kind = OutcomeGuestJoined
+		return out
 	}
 	if res.K3sToken == "" || res.K3sURL == "" || res.NodeName == "" {
 		err := fmt.Errorf("approved but no token payload (is K3S_JOIN_URL set on the master?)")
-		return failWithBundle(cfg, err, append(steps, err.Error()))
+		log.step("%v", err)
+		out.Kind, out.Err = OutcomeFailed, err
+		return out
 	}
-	steps = append(steps, "short-lived token received (memory only, never shown)")
+	log.step("short-lived token received (memory only, never shown)")
 
 	toolkit := cfg.ToolkitFn
 	if toolkit == nil {
 		toolkit = InstallToolkit
 	}
 	if cfg.NeedToolkit {
-		emit("installing NVIDIA container toolkit (consented)")
+		log.step("installing NVIDIA container toolkit (consented)")
 		if err := toolkit(); err != nil {
-			return failWithBundle(cfg, err, append(steps, "toolkit install: "+err.Error()))
+			log.step("toolkit install: %v", err)
+			out.Kind, out.Err = OutcomeFailed, err
+			return out
 		}
-		steps = append(steps, "toolkit installed")
+		log.step("toolkit installed")
 	} else if cfg.SkipNote != "" {
-		emit("toolkit skipped (" + cfg.SkipNote + ")")
-		steps = append(steps, "toolkit skipped")
+		log.step("toolkit skipped (%s)", cfg.SkipNote)
 	}
 	agent := cfg.AgentFn
 	if agent == nil {
@@ -126,61 +180,79 @@ func RunJoin(ctx context.Context, cfg RunConfig) (string, error) {
 		present = AgentPresent
 	}
 	if present() {
-		emit("k3s agent already running from a previous session — skipping the installer")
-		steps = append(steps, "k3s agent already running (install skipped)")
+		log.step("k3s agent already running from a previous session — skipping the installer")
 	} else {
-		emit("installing k3s agent as " + res.NodeName)
+		log.step("installing k3s agent as %s", res.NodeName)
 		if err := agent(res.K3sURL, res.K3sToken, res.NodeName); err != nil {
-			return failWithBundle(cfg, err, append(steps, "agent install: "+err.Error()))
+			log.step("agent install: %v", err)
+			out.Kind, out.Err = OutcomeFailed, err
+			return out
 		}
-		steps = append(steps, "agent installed, waiting for Ready + label")
 	}
-	emit("agent installed, waiting for the master to confirm Ready + label")
+	log.step("agent installed, waiting for the master to confirm Ready + label")
 	if err := cfg.Client.WaitJoined(ctx, id, timeout); err != nil {
-		return failWithBundle(cfg, err, append(steps, err.Error()))
+		log.step("%v", err)
+		out.Kind, out.Err = OutcomeFailed, err
+		return out
 	}
-	steps = append(steps, "joined")
-	return doneWithBundle(cfg, id, bundle, steps, networkHealthy)
+	log.step("joined")
+	out.Kind, out.NodeName = OutcomeHostJoined, res.NodeName
+	return out
 }
 
-func failWithBundle(cfg RunConfig, err error, steps []string) (string, error) {
+// report is the one terminal path: it writes the bundle locally, uploads it
+// when the master was reachable (a failure is exactly when diagnostics
+// matter most), and builds the Done-screen message from the outcome.
+func report(cfg RunConfig, steps []string, out Outcome) (string, error) {
 	bundle := Bundle{Hostname: cfg.Hostname, OS: cfg.OS, Steps: steps}
 	path, werr := bundle.WriteLocal(cfg.BundleDir)
-	suffix := ""
-	if werr == nil {
-		suffix = " diagnostics: " + path
+	if werr != nil {
+		path = ""
 	}
-	return "failed: " + err.Error() + suffix, err
-}
 
-func doneWithBundle(cfg RunConfig, id string, bundle Bundle, steps []string, networkHealthy bool) (string, error) {
-	bundle.Steps = steps
-	path, werr := bundle.WriteLocal(cfg.BundleDir)
-	uploaded := ""
-	if werr == nil {
-		if uerr := cfg.Client.MaybeUpload(context.Background(), id, bundle.Render(), networkHealthy); uerr == nil {
-			uploaded = " diagnostics uploaded."
-		} else {
-			uploaded = " diagnostics kept locally (" + path + ") — upload failed, share it manually."
-		}
+	attempted := out.ID != "" && out.NetworkHealthy
+	uploaded := false
+	if attempted {
+		uploaded = cfg.Client.MaybeUpload(context.Background(), out.ID, bundle.Render(), true) == nil
 	}
-	msg := fmt.Sprintf("joined! This laptop is now a cluster Host (node ldndrc-%s)."+uploaded+" Leave anytime with k3s-uninstall.sh.",
-		id)
+
+	var msg string
+	switch out.Kind {
+	case OutcomeHostJoined:
+		msg = "joined! This laptop is now a cluster Host"
+		if out.NodeName != "" {
+			msg += " (node " + out.NodeName + ")"
+		}
+		msg += "." + diagnosticsNote(uploaded, attempted, path) + " Leave anytime with k3s-uninstall.sh."
+	case OutcomeGuestJoined:
+		msg = "admitted! This laptop joined as a cluster Guest (browser-only)." + diagnosticsNote(uploaded, attempted, path)
+	default:
+		err := out.Err
+		if err == nil {
+			err = fmt.Errorf("join failed")
+		}
+		msg = "failed: " + err.Error()
+		if uploaded {
+			msg += " diagnostics uploaded."
+		} else if path != "" {
+			msg += " diagnostics: " + path
+		}
+		return msg, err
+	}
 	return msg, nil
 }
 
-func doneGuestWithBundle(cfg RunConfig, id string, bundle Bundle, steps []string, networkHealthy bool) (string, error) {
-	bundle.Steps = steps
-	path, werr := bundle.WriteLocal(cfg.BundleDir)
-	suffix := ""
-	if werr == nil {
-		suffix = " diagnostics: " + path
+// diagnosticsNote describes where the bundle went. The local write is always
+// attempted, so path is set unless the filesystem itself failed.
+func diagnosticsNote(uploaded, attempted bool, path string) string {
+	switch {
+	case uploaded:
+		return " diagnostics uploaded."
+	case path == "":
+		return ""
+	case attempted:
+		return " diagnostics kept locally (" + path + ") — upload failed, share it manually."
+	default:
+		return " diagnostics kept locally (" + path + ")."
 	}
-	bundle.Steps = steps
-	_ = suffix
-	if uerr := cfg.Client.MaybeUpload(context.Background(), id, bundle.Render(), networkHealthy); uerr == nil {
-		uploaded := " diagnostics uploaded."
-		return fmt.Sprintf("admitted! This laptop joined as a cluster Guest (browser-only, node ldndrc-%s)."+uploaded, id), nil
-	}
-	return fmt.Sprintf("admitted! This laptop joined as a cluster Guest (browser-only, node ldndrc-%s). diagnostics kept locally (%s) — upload failed, share it manually.", id, path), nil
 }

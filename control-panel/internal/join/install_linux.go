@@ -48,9 +48,16 @@ func distroID() string {
 	return "unknown distro"
 }
 
-// ToolkitPresent reports whether the toolkit is already installed.
+// ToolkitPresent reports whether the toolkit is already installed. The
+// install path runs nvidia-ctk for runtime configuration, so probe it first
+// and fall back to the legacy nvidia-container-toolkit binary.
 func ToolkitPresent() bool {
-	return exec.Command("nvidia-container-toolkit", "--version").Run() == nil
+	for _, bin := range []string{"nvidia-ctk", "nvidia-container-toolkit"} {
+		if exec.Command(bin, "--version").Run() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // InstallAgent downloads the K3s installer and runs the agent join with the

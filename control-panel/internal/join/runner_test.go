@@ -149,6 +149,68 @@ func TestRunJoinApprovalTimeout(t *testing.T) {
 	}
 }
 
+func TestRunJoinGuestPath(t *testing.T) {
+	var mu sync.Mutex
+	polls, uploaded := 0, 0
+	confirmed := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/nodes/register", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": "g1", "status": "pending"})
+	})
+	mux.HandleFunc("/api/nodes/g1", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		polls++
+		n := polls
+		mu.Unlock()
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "pending"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "approved", "role": "guest"})
+	})
+	mux.HandleFunc("/api/nodes/g1/confirm-join", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("confirm-join method = %s, want POST", r.Method)
+		}
+		mu.Lock()
+		confirmed = true
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "joined"})
+	})
+	mux.HandleFunc("/api/nodes/g1/diagnostics", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		uploaded++
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "received"})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cfg := runCfg(t, NewClient(srv.URL))
+	cfg.NeedToolkit = false // guests never install host tooling
+	msg, err := RunJoin(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "admitted!") {
+		t.Fatalf("final message = %q", msg)
+	}
+	if strings.Contains(msg, "node ") {
+		t.Fatalf("guest message must not render a node name: %q", msg)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !confirmed {
+		t.Fatal("guest approval must call ConfirmJoin")
+	}
+	if uploaded != 1 {
+		t.Fatalf("uploads = %d, want 1 (network healthy)", uploaded)
+	}
+}
+
 func TestRunJoinAgentAlreadyPresent(t *testing.T) {
 	ss := &scriptServer{}
 	srv := httptest.NewServer(ss.handler())

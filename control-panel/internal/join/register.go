@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -42,17 +43,27 @@ type PollResult struct {
 	NodeName string `json:"node_name"`
 }
 
+// do performs one request against the nodes API. body may be nil. The
+// caller owns closing the response body.
+func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, r)
+	if err != nil {
+		return nil, err
+	}
+	return c.HTTP.Do(req)
+}
+
 // Register posts the fingerprint; idempotent server-side on re-run.
 func (c *Client) Register(ctx context.Context, fp Fingerprint) (id string, err error) {
 	body, _ := json.Marshal(map[string]any{
 		"hostname": fp.Hostname, "os": fp.OS, "arch": fp.Arch,
 		"cpu": fp.CPU, "ram_gb": fp.RAMGB, "gpu": fp.GPU, "join_key": fp.JoinKey,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/nodes/register", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(ctx, http.MethodPost, "/api/nodes/register", body)
 	if err != nil {
 		return "", err
 	}
@@ -72,11 +83,7 @@ func (c *Client) Register(ctx context.Context, fp Fingerprint) (id string, err e
 // Poll fetches the current join status once.
 func (c *Client) Poll(ctx context.Context, id string) (PollResult, error) {
 	var out PollResult
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/nodes/"+id, nil)
-	if err != nil {
-		return out, err
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(ctx, http.MethodGet, "/api/nodes/"+id, nil)
 	if err != nil {
 		return out, err
 	}
@@ -90,45 +97,46 @@ func (c *Client) Poll(ctx context.Context, id string) (PollResult, error) {
 	return out, nil
 }
 
-// WaitApproval polls every 5s until approved/denied/joined or timeout.
-func (c *Client) WaitApproval(ctx context.Context, id string, timeout time.Duration) (PollResult, error) {
+// waitFor polls every 5s until pred accepts a result or the timeout elapses.
+// Transient poll errors are tolerated; only the deadline fails the wait.
+func (c *Client) waitFor(ctx context.Context, id string, timeout time.Duration, pred func(PollResult) bool) (PollResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
 		res, err := c.Poll(ctx, id)
-		if err == nil && res.Status != "pending" {
+		if err == nil && pred(res) {
 			return res, nil
 		}
 		select {
 		case <-ctx.Done():
-			return PollResult{}, fmt.Errorf("approval wait timed out")
+			return PollResult{}, ctx.Err()
 		case <-t.C:
 		}
 	}
 }
 
-// WaitJoined polls until the watcher marks the node joined (Ready +
-// labeled in the cluster) or the timeout elapses.
-// WaitJoined polls every 5s until the record flips to joined (the server
-// watcher verifies the k3s node turned Ready).
-func (c *Client) WaitJoined(ctx context.Context, id string, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	t := time.NewTicker(5 * time.Second)
-	defer t.Stop()
-	for {
-		res, err := c.Poll(ctx, id)
-		if err == nil && res.Status == "joined" {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("join confirm timed out")
-		case <-t.C:
-		}
+// WaitApproval polls every 5s until approved/denied/joined or timeout.
+func (c *Client) WaitApproval(ctx context.Context, id string, timeout time.Duration) (PollResult, error) {
+	res, err := c.waitFor(ctx, id, timeout, func(r PollResult) bool {
+		return r.Status != "pending"
+	})
+	if err != nil {
+		return PollResult{}, fmt.Errorf("approval wait timed out")
 	}
+	return res, nil
+}
+
+// WaitJoined polls every 5s until the record flips to joined (the server
+// watcher verifies the k3s node turned Ready) or the timeout elapses.
+func (c *Client) WaitJoined(ctx context.Context, id string, timeout time.Duration) error {
+	if _, err := c.waitFor(ctx, id, timeout, func(r PollResult) bool {
+		return r.Status == "joined"
+	}); err != nil {
+		return fmt.Errorf("join confirm timed out")
+	}
+	return nil
 }
 
 // ConfirmJoin tells the master the guest admission was accepted on the
@@ -136,11 +144,7 @@ func (c *Client) WaitJoined(ctx context.Context, id string, timeout time.Duratio
 // cannot verify them — the confirmation itself flips the record to
 // joined (guests only).
 func (c *Client) ConfirmJoin(ctx context.Context, id string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/nodes/"+id+"/confirm-join", nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(ctx, http.MethodPost, "/api/nodes/"+id+"/confirm-join", nil)
 	if err != nil {
 		return err
 	}
@@ -153,12 +157,7 @@ func (c *Client) ConfirmJoin(ctx context.Context, id string) error {
 
 // UploadDiagnostics posts a bundle file; the server caps it at 1MB.
 func (c *Client) UploadDiagnostics(ctx context.Context, id string, bundle []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.BaseURL+"/api/nodes/"+id+"/diagnostics", bytes.NewReader(bundle))
-	if err != nil {
-		return err
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(ctx, http.MethodPost, "/api/nodes/"+id+"/diagnostics", bundle)
 	if err != nil {
 		return err
 	}
