@@ -5,7 +5,8 @@
 # (http://<master-ip>:8082/portal) while on the onboarding Wi-Fi.
 #
 # What it does:
-#   1. Profiles this laptop — same hardware gates as join-cluster.sh:
+#   1. Profiles this laptop — same hardware gates as ldndrc-join
+#      (control-panel/internal/join/hardware.go):
 #      >= 8 cores, >= 16 GB RAM, NVIDIA GPU => Host, otherwise Guest.
 #   2. Finds the control panel: PANEL_URL env, then mDNS browse
 #      (_ldndrc-master._tcp), then an interactive prompt.
@@ -45,7 +46,7 @@
 #   K3S_INSTALL_URL k3s installer (default https://get.k3s.io)
 #   IMAGE_PULL_TIMEOUT  max seconds for the session image pull (default 3600)
 #   IMAGE_PULL_WAIT     max seconds to wait for a pull slot (default 1800)
-# Testing on one machine (see test-join.sh): TEST_CPU TEST_RAM TEST_GPU
+# Testing on one machine (see test-joining.sh): TEST_CPU TEST_RAM TEST_GPU
 # TEST_HOSTNAME (different fingerprint → separate join request)
 set -euo pipefail
 
@@ -82,7 +83,7 @@ json_str() {
     return 0
 }
 
-# --- Hardware detection (mirrors join-cluster.sh, TEST_* overridable) ---
+# --- Hardware detection (mirrors the ldndrc-join gate table, TEST_* overridable) ---
 CPU=0 RAM_GB=0 HAS_GPU=0 IS_HOST=0
 OS=$(uname -s 2>/dev/null || echo linux)
 ARCH=$(uname -m 2>/dev/null || echo unknown)

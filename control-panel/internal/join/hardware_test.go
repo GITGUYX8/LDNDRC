@@ -45,7 +45,7 @@ func TestDriverBand(t *testing.T) {
 }
 
 func TestPlainOracleLines(t *testing.T) {
-	// Byte-for-byte contract with test-join.sh grep patterns.
+	// Byte-for-byte contract for --plain scripts and CI.
 	hw := Hardware{CPU: 12, RAMGB: 16, GPU: "x"}
 	if got := PlainDetectedLine(hw); got != "[join-cluster] Detected: CPU=12 cores, RAM=16GB, GPU=yes" {
 		t.Fatalf("detected line = %q", got)

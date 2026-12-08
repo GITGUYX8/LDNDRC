@@ -30,7 +30,7 @@ What this faithfully simulates:
 | Its own disk/OS tree | Container image (ubuntu/arch base) |
 | Its own kubelet + containerd | k3s agent inside the container (nested containerd) |
 | Distinct node identity | Own node name (`ldndrc-guest`), own kubelet certs |
-| Runs the real join flow | Same `ldndrc-join` / `join-cluster.sh`, registers, waits for approval |
+| Runs the real join flow | Same `ldndrc-join`, registers, waits for approval |
 | Schedules its own session pods | Pods run *inside* the container's containerd |
 | Needs sudo for the agent | Container runs privileged — "sudo" is implicit |
 
@@ -82,7 +82,7 @@ docker run -d --name ldndrc-guest --privileged --hostname guest \
 
 # 2. run the REAL join flow inside it (typed MASTER_IP — the designed path)
 docker exec -it ldndrc-guest bash
-#   -> ldndrc-join  (or join-cluster.sh)  with MASTER_IP=192.168.1.42
+#   -> ldndrc-join  with MASTER_IP=192.168.1.42
 #   -> register -> operator approves in Admin -> ticket -> agent install
 
 # 3. verify the node and schedule onto it

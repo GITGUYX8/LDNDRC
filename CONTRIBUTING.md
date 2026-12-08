@@ -27,10 +27,10 @@ These are not style preferences. Every merge should respect them.
 | **Control panel (Go)** | Sessions, auth/CSRF, onboarding, gateway, portal | `control-panel/` — `go test ./...` is green |
 | **Student UI (React)** | Launch screen, workspace shell, instructor console | `control-panel/web/` |
 | **Manifests** | RBAC, Deployment/Service/Ingress, GPU scheduling | `manifests/` |
-| **Join path** | `join-cluster.sh`, `ldndrc-join`, mDNS, release pipeline | `join-cluster.sh`, `docs/host-joiner-tui-spec.md` |
+| **Join path** | `ldndrc-join`, mDNS, release pipeline | `docs/host-joiner-tui-spec.md` |
 | **Simulation** | Session image, Gazebo worlds, websocket scene bridge | `images/`, `sim-web-app/` |
 | **Docs site** | The standalone concept map and library | [LDNDRC_web](https://github.com/GITGUYX8/LDNDRC_web) |
-| **Testing** | Root-free checks that run in seconds | `test-join.sh`, `test-joining.sh`, `test-captive-trap.sh` |
+| **Testing** | Root-free checks that run in seconds | `test-joining.sh`, `test-captive-trap.sh` |
 
 Never contributed before? Take any row in `docs/roadmap.md` and shrink it until it
 is one afternoon of work. That is how this repo was built: 43 checkpoints, each one
@@ -142,7 +142,7 @@ Pick the row that matches your change. Paste the command and its output in the P
 | Panel boots | `JWT_SECRET=x go run ./cmd/server` then `/healthz` |
 | Manifest / RBAC | `kubectl apply --dry-run=server -f manifests/` + `kubectl -n ldndrc auth can-i …` |
 | Session lifecycle | Create a session, wait for `ready`, `curl` the editor host with and without the cookie (`200` / `401`) |
-| Join detection | `./test-join.sh` and `./test-joining.sh` |
+| Join detection | `cd control-panel && go test ./internal/join/...` and `./test-joining.sh` |
 | Captive redirect | `./test-captive-trap.sh` |
 | Student UI | `cd control-panel/web && npm run build` (runs `tsc`) |
 | Docs site | `cd ~/.ldndrc_doc_web && npm run build` (in the separate web-docs repo) |

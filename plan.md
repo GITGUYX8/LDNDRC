@@ -110,29 +110,29 @@ curl -sfL https://get.k3s.io | sh -
 cat /var/lib/rancher/k3s/server/node-token
 ```
 
-**2. Auto-Discovery Agent (`join-cluster.sh`):**
-See `join-cluster.sh` at the project root — it accepts env var overrides for testing:
+**2. Auto-Discovery Agent (`ldndrc-join`):**
+See `control-panel/cmd/join` (TUI) and `control-panel/internal/join` (detection + qualification; the gate table lives in `internal/join/hardware.go`). It accepts env var overrides for testing:
 
 ```bash
 # Production usage (detects real hardware):
 export MASTER_IP=192.168.1.50
 export NODE_TOKEN=$(cat /var/lib/rancher/k3s/server/node-token)
-./join-cluster.sh
+ldndrc-join
 ```
 
-The script supports `TEST_CPU`, `TEST_RAM` (GB), and `TEST_GPU` (nvidia|none) env vars to override hardware detection for testing without dedicated hardware:
+The engine supports `TEST_CPU`, `TEST_RAM` (GB), and `TEST_GPU` (nvidia|none) env vars to override hardware detection for testing without dedicated hardware (`internal/join/detect_linux.go`):
 
 ```bash
 # Simulate a Host laptop (12 cores, 16GB, NVIDIA GPU):
-TEST_CPU=12 TEST_RAM=16 TEST_GPU=nvidia ./join-cluster.sh
+TEST_CPU=12 TEST_RAM=16 TEST_GPU=nvidia ldndrc-join --plain
 # → "High-end laptop detected. Joining as HOST."
 
 # Simulate a Guest laptop (4 cores, 4GB, no GPU):
-TEST_CPU=4 TEST_RAM=4 TEST_GPU=none ./join-cluster.sh
+TEST_CPU=4 TEST_RAM=4 TEST_GPU=none ldndrc-join --plain
 # → "Low-end laptop detected. Use browser to access platform."
 ```
 
-**Testing (single-laptop):** Run `./test-join.sh` — no cluster, no Docker, no VMs needed. It tests all 4 hardware detection branches using env var overrides in ~2 seconds.
+**Testing (single-laptop):** Run `go test ./internal/join/...` from `control-panel/`, or `./test-joining.sh` for the portal asset — no cluster, no Docker, no VMs needed. The Go tests cover all hardware detection branches in ~2 seconds using the `TEST_*` overrides above.
 
 ---
 
@@ -385,7 +385,7 @@ import (
 ## 5. Operational Guidelines
 
 ### How Nodes Join and Exit
-*   **Joining:** A user runs `./join-cluster.sh`. The script detects hardware, starts the K3s agent, and registers the laptop with the Master. The GPU operator automatically injects the time-slicing config into the new node.
+*   **Joining:** A user runs `ldndrc-join` (or the portal-served `joining-cluster.sh`). It detects hardware, starts the K3s agent, and registers the laptop with the Master. The GPU operator automatically injects the time-slicing config into the new node.
 *   **Exiting Gracefully:** User runs `/usr/local/bin/k3s-uninstall.sh`.
 *   **Exiting Abruptly (Laptop closed/battery died):** The Master node loses heartbeat within ~40 seconds. The node is marked `NotReady`. Kubernetes automatically evicts the pods and reschedules them onto other available Host laptops.
 

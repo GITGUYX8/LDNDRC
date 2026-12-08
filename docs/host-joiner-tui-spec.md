@@ -18,12 +18,12 @@ This document locks the UX decisions agreed 2026-09-06.
   non-UI functions. `model.go`/`view.go` render state and forward keypresses
   only — they must not contain detection or install logic.
 - **Two modes:** default TUI + `--plain` (byte-for-byte the
-  `test-join.sh`-grepped lines below, for scripts/CI):
+  `hardware_test.go`-pinned lines below, for scripts/CI):
   - `[join-cluster] Detected: CPU=<n> cores, RAM=<n>GB, GPU=yes|no`
   - `[join-cluster] High-end laptop detected. Joining as HOST.`
   - `[join-cluster] Low-end laptop detected. Do not join cluster. Use browser to access platform.`
-  `--plain` applies hardware gates only (CPU/RAM/GPU/driver), matching
-  `join-cluster.sh`; disk/sudo/network are TUI-mode rows.
+  `--plain` applies hardware gates only (CPU/RAM/GPU/driver), matching the
+  `internal/join` gate table; disk/sudo/network are TUI-mode rows.
 
 ### Locked decisions (cited as D1–D4 below)
 
@@ -154,7 +154,7 @@ control-panel/cmd/join/
 ## Testing
 
 - Engine: fake CPU/RAM/GPU inputs, fake HTTP server for register/poll
-  (existing `test-join.sh` pattern carries over).
+  (`runner_test.go` / `hardware_test.go` carry that pattern).
 - TUI: model-transition tests (keypress in state → expected state; no
   terminal needed) + golden snapshots of the check screen.
 - No screenshot testing (out of scope for zero budget).

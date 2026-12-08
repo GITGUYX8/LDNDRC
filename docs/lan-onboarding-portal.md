@@ -60,7 +60,7 @@ sequenceDiagram
 
 ### The scripts (`joining-cluster.sh`, `joining-cluster.ps1`)
 
-Both mirror `join-cluster.sh`'s hardware gate (≥8 cores, ≥16 GB, NVIDIA ⇒ Host) and:
+Both mirror the `internal/join` hardware gate (≥8 cores, ≥16 GB, NVIDIA ⇒ Host) and:
 
 - Find the panel via `PANEL_URL` env → mDNS (`_ldndrc-master._tcp`) → interactive prompt.
 - Register with retries. **Idempotent**: the panel deduplicates by hardware
@@ -98,8 +98,8 @@ the script or the UI.
 ### `--detect-only` and `test-joining.sh`
 
 `joining-cluster.sh --detect-only` prints the detection/decision lines and exits — no
-network. `test-joining.sh` (repo root) runs five threshold scenarios against it,
-mirroring `test-join.sh`.
+network. `test-joining.sh` (repo root) runs five threshold scenarios against it;
+`internal/join/hardware_test.go` pins the same gate in Go.
 
 ## Download counter
 

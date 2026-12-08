@@ -144,7 +144,7 @@ Known cost: swapping the old emptyDir away dropped the rehearsal `nodes.json`; l
 
 ### R7 + P5/P6 — Sturdy + Windows + tidy docs (the last track)
 
-Encrypted traffic (TLS), per-box walls (NetworkPolicy), per-student limits (quotas), watch screens (Prometheus/Grafana), log collection. Plus: prove a Windows/WSL2 laptop joins, retire `join-cluster.sh`, refresh `plan.md`. Start with encryption + limits when leaving the trusted-classroom stage.
+Encrypted traffic (TLS), per-box walls (NetworkPolicy), per-student limits (quotas), watch screens (Prometheus/Grafana), log collection. Plus: prove a Windows/WSL2 laptop joins, retire `join-cluster.sh` (done — the Go `ldndrc-join` binary and portal-served `joining-cluster.sh` are the canonical paths), refresh `plan.md`. Start with encryption + limits when leaving the trusted-classroom stage.
 
 ### Operations (small, do anytime)
 

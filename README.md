@@ -6,7 +6,7 @@ A local-first, browser-accessible robotics simulation platform on a dynamic K3s 
 
 | Role | Machine | What they do |
 |---|---|---|
-| **Host** | Gaming/workstation laptop (≥8 cores, ≥16GB RAM, NVIDIA GPU) | Runs `./join-cluster.sh`, stays plugged in, contributes compute |
+| **Host** | Gaming/workstation laptop (≥8 cores, ≥16GB RAM, NVIDIA GPU) | Runs `ldndrc-join` (zero-touch TUI), stays plugged in, contributes compute |
 | **Guest** | Any laptop with Chrome/Firefox | Opens browser URLs, writes ROS 2 code, drives the sim — installs nothing |
 | **Operator** | Master laptop (static LAN IP) | Runs K3s + control panel, approves Host join requests, manages sessions |
 
@@ -59,7 +59,7 @@ flowchart LR
 | Networking (CNI) | Flannel | Pod-to-pod HTTP/WebSocket/WebRTC only — DDS never leaves pod localhost |
 | Ingress | Traefik (bundled in K3s) | Host-based routing to the control panel |
 | GPU Management | NVIDIA GPU Operator | Driver setup + time-slicing (`replicas: 4`) on consumer GeForce GPUs |
-| Auto-Discovery | `join-cluster.sh` (`TEST_*` overrides, `test-join.sh`) | Hardware gatekeeper: Host (≥8 cores, ≥16GB RAM, NVIDIA GPU) vs Guest |
+| Auto-Discovery | `ldndrc-join` (`TEST_*` overrides; `test-joining.sh` covers the `joining-cluster.sh` asset) | Hardware gatekeeper: Host (≥8 cores, ≥16GB RAM, NVIDIA GPU) vs Guest |
 | Robotics Core | ROS 2 (Jazzy) | Per-session middleware, unique `ROS_DOMAIN_ID` per pod |
 | Simulation | Gazebo Sim Harmonic | Headless physics + `websocket_server` plugin on `:9002` |
 | 3D Web View | gzweb (npm, Three.js WebGL) | `sim-web-app/` viewer, also usable as standalone test harness |
@@ -168,16 +168,17 @@ cat /var/lib/rancher/k3s/server/node-token
 ```bash
 export MASTER_IP=192.168.1.50
 export NODE_TOKEN=<token-from-master>
-./join-cluster.sh
+ldndrc-join
 # High-end laptop detected. Joining as HOST.   -> installs the K3s agent, labels role=host
 # Low-end laptop detected. ...                -> stays a Guest, use the browser
 ```
 
-No hardware handy? Test the detection logic in ~2s without a cluster:
+Prefer a script or CI? `ldndrc-join --plain` prints the same detection/decision
+lines. No hardware handy? Test the detection logic in ~2s without a cluster:
 
 ```bash
-./test-join.sh
-# or: TEST_CPU=12 TEST_RAM=16 TEST_GPU=nvidia ./join-cluster.sh
+TEST_CPU=12 TEST_RAM=16 TEST_GPU=nvidia ldndrc-join --plain
+./test-joining.sh   # regression tests for the joining-cluster.sh portal asset
 ```
 
 ### 2b. LAN onboarding portal (captive-portal enrollment)
@@ -355,7 +356,7 @@ Gateway errors are plain and diagnosable: `401` = log in first, `404` = no activ
 ```
 ├── plan.md                 # Full design doc: overview, stack, ASCII arch, phased build plan
 ├── onboarding-design-report.md  # Zero-touch onboarding proposal (ldndrc-join binary) — under review
-├── join-cluster.sh / test-join.sh  # Host-vs-Guest hardware gatekeeper + its regression tests
+├── .github/workflows/release-join.yml  # builds/publishes the ldndrc-join (TUI) binaries
 ├── test-joining.sh           # Regression tests for joining-cluster.sh (portal enrollment agent)
 ├── test-captive-trap.sh      # Regression tests for the captive-portal redirect contract (no root)
 ├── tools/captive-portal/     # Onboarding AP harness: run.sh, trap, nft + dnsmasq templates
@@ -401,7 +402,7 @@ Each session pod is a **fully isolated ROS 2 environment**: all containers share
 
 ## Status
 
-Built incrementally across 43 checkpoints (`local_dev_docs/`); `docs/roadmap.md` is the done-vs-remaining map. Live on K3s with the demo stand-in image; production sessions use the full Jazzy/Harmonic workspace image with GPU (`SESSION_GPU_LIMIT=1`). The zero-touch `ldndrc-join` TUI binary (Bubble Tea, spec in `docs/host-joiner-tui-spec.md`) is a **proposal** — `join-cluster.sh` remains the current path.
+Built incrementally across 43 checkpoints (`local_dev_docs/`); `docs/roadmap.md` is the done-vs-remaining map. Live on K3s with the demo stand-in image; production sessions use the full Jazzy/Harmonic workspace image with GPU (`SESSION_GPU_LIMIT=1`). The zero-touch `ldndrc-join` TUI binary (Bubble Tea, spec in `docs/host-joiner-tui-spec.md`) is the current join path, released for Linux/Windows/macOS via `.github/workflows/release-join.yml`.
 
 ## Contributing
 

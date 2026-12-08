@@ -16,7 +16,7 @@ import (
 )
 
 // Detect gathers the laptop's physical profile on Linux. TEST_* env vars
-// mirror join-cluster.sh overrides so the same scenarios run in Go tests.
+// keep the legacy hardware-gate override scenarios running in Go tests.
 func Detect() Hardware {
 	hw := Hardware{OS: runtime.GOOS, CPU: runtime.NumCPU(), HasSudo: canSudo()}
 	if v := os.Getenv("TEST_CPU"); v != "" {

@@ -2,8 +2,8 @@
 //
 // All detection and install logic lives in testable non-UI functions; the
 // Bubble Tea model renders state and forwards keypresses only. Thresholds
-// mirror join-cluster.sh: >= 8 cores, >= 16 GB RAM, NVIDIA GPU present,
-// driver >= 535 (550+ recommended), plus disk, sudo, and network gates.
+// are the canonical Host gate table: >= 8 cores, >= 16 GB RAM, NVIDIA GPU
+// present, driver >= 535 (550+ recommended), plus disk, sudo, and network gates.
 package join
 
 import "fmt"
@@ -93,7 +93,7 @@ func DriverBand(major, floor, want int) string {
 }
 
 // Plain-mode oracle lines. --plain must reproduce these byte-for-byte: they
-// are the strings test-join.sh greps for.
+// are pinned by TestPlainOracleLines in hardware_test.go.
 func PlainDetectedLine(hw Hardware) string {
 	gpu := "no"
 	if hw.GPU != "" {
