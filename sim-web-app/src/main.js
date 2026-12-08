@@ -20,29 +20,33 @@ function timestamp() {
   return new Date().toLocaleTimeString();
 }
 
-function log(message, detail) {
+// console method name -> debug-log prefix; the level doubles as the console
+// method, so log/warn/fail keep their existing console levels.
+const LOG_LEVELS = {
+  log: '',
+  warn: 'WARN: ',
+  error: 'ERROR: '
+};
+
+function emit(level, message, detail, consoleDetail = detail ?? '') {
   const suffix = detail === undefined ? '' : ` ${formatDetail(detail)}`;
-  const line = `[${timestamp()}] ${message}${suffix}`;
+  const line = `[${timestamp()}] ${LOG_LEVELS[level]}${message}${suffix}`;
   debugLog.textContent += `${line}\n`;
   debugLog.scrollTop = debugLog.scrollHeight;
-  console.log(line, detail ?? '');
+  console[level](line, consoleDetail);
+}
+
+function log(message, detail) {
+  emit('log', message, detail);
 }
 
 function warn(message, detail) {
-  const suffix = detail === undefined ? '' : ` ${formatDetail(detail)}`;
-  const line = `[${timestamp()}] WARN: ${message}${suffix}`;
-  debugLog.textContent += `${line}\n`;
-  debugLog.scrollTop = debugLog.scrollHeight;
-  console.warn(line, detail ?? '');
+  emit('warn', message, detail);
 }
 
 function fail(message, error) {
   setStatus('error', 'Error');
-  const normalized = normalizeError(error);
-  const line = `[${timestamp()}] ERROR: ${message} ${normalized}`;
-  debugLog.textContent += `${line}\n`;
-  debugLog.scrollTop = debugLog.scrollHeight;
-  console.error(message, error);
+  emit('error', message, normalizeError(error), error);
 }
 
 function formatDetail(detail) {
@@ -273,10 +277,13 @@ function disconnect() {
 
   if (sceneManager) {
     if (typeof sceneManager.disconnect === 'function') {
+      log('Tearing down gzweb SceneManager via disconnect().');
       sceneManager.disconnect();
     } else if (typeof sceneManager.destroy === 'function') {
+      log('Tearing down gzweb SceneManager via destroy().');
       sceneManager.destroy();
     } else if (typeof sceneManager.dispose === 'function') {
+      log('Tearing down gzweb SceneManager via dispose().');
       sceneManager.dispose();
     }
   }

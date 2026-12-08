@@ -21,6 +21,9 @@
 # fragment every run, and removes the legacy (ignored) config.toml.tmpl.
 set -euo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
 AGENT_ETC=/var/lib/rancher/k3s/agent/etc/containerd
 DROPIN_DIR="${AGENT_ETC}/config-v3.toml.d"
 DROPIN="${DROPIN_DIR}/99-nvidia.toml"
@@ -58,12 +61,8 @@ cat >"$DROPIN" <<'EOF'
 EOF
 
 echo "== restarting k3s (pods resync; wait ~60s) =="
-systemctl restart k3s
-for i in $(seq 1 24); do
-  systemctl is-active --quiet k3s && break
-  sleep 5
-done
-systemctl is-active k3s
+# Node name follows this host; k3s has a single local node.
+restart_k3s_and_wait "${NODE:-$(hostname -s)}"
 
 echo "== containerd default runtime =="
 # crictl info pretty-prints JSON ("defaultRuntimeName": "runc").

@@ -31,37 +31,54 @@
 # Env:
 #   IMAGE         image to publish (default $SESSION_IMAGE, else the
 #                 frozen workspace tag)
-#   REGISTRY_IP   advertised address (default 192.168.4.1 = captive-portal AP_IP;
-#                 set to the cluster-side IP for cluster-network pulls)
+#   REGISTRY_IP   advertised address (REQUIRED — no default: Wi-Fi subnets
+#                 change, and a stale default fails confusingly). Use the
+#                 onboarding hotspot's 192.168.4.1 while the hotspot is up,
+#                 or the cluster-side IP for cluster-network pulls.
 #   REGISTRY_PORT default 5000
 #   TARBALL       override the docker-save tarball path
 #   KEEP_TARBALL  1 keeps the tarball (default: removed after a successful push)
 #   REUSE_TARBALL 1 reuses an existing tarball instead of re-saving
 set -euo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
 TAG="[registry-up]"
 log() { printf '%s %s\n' "$TAG" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
 
+if [ -z "${REGISTRY_IP:-}" ]; then
+    log "ERROR: REGISTRY_IP is required."
+    log "Find this machine's LAN address with:"
+    log "  ip -4 addr show scope global | grep inet"
+    log "Then re-run with the address to advertise, e.g.:"
+    log "  REGISTRY_IP=<this-machine-lan-ip> $0"
+    log "(-- the onboarding hotspot's AP address 192.168.4.1 only while the hotspot is up)"
+    exit 2
+fi
+
+# Session image tag: keep in sync with manifests/control-panel-deployment.yaml;
+# bump both or the panel pulls a tag that was never pushed.
 IMAGE="${IMAGE:-${SESSION_IMAGE:-ldndrc/ros2-gz:jazzy-harmonic-10f1f10c}}"
-REGISTRY_IP="${REGISTRY_IP:-192.168.4.1}"
 REGISTRY_PORT="${REGISTRY_PORT:-5000}"
 DEST="${REGISTRY_IP}:${REGISTRY_PORT}/${IMAGE#docker.io/}"
 
-for cmd in docker k3s curl; do
-    command -v "$cmd" >/dev/null 2>&1 || die "$cmd not found — the registry publisher runs on the master (needs docker + k3s)."
-done
+# The registry publisher runs on the master (needs docker + k3s).
+need_cmd docker k3s curl
 
 # --- Advertised IP must exist on this machine (pre-flight, pre-sudo) --------
 # 192.168.4.1 is the onboarding-AP address; when the hotspot is down it is
 # not bound locally and a push to it dials out the default gateway into
 # nothing (i/o timeout). Fail early with the real options instead.
-if [ "$REGISTRY_IP" != "127.0.0.1" ] && ! ip -o -4 addr show 2>/dev/null | grep -qw "$REGISTRY_IP"; then
+LAN_IP=$(detect_lan_ip || true)
+if [ "$REGISTRY_IP" != "127.0.0.1" ] && [ "$REGISTRY_IP" != "${LAN_IP:-}" ] \
+    && ! ip -o -4 addr show 2>/dev/null | grep -qw "$REGISTRY_IP"; then
     log "Address ${REGISTRY_IP} is NOT bound to this machine (onboarding hotspot down?)."
     log "Currently usable addresses:"
     ip -o -4 addr show scope global 2>/dev/null | awk '{print "  "$2": "$4}' | sed 's/\/[0-9]*$//'
     log "Run again with one of them, e.g.:"
-    log "  REUSE_TARBALL=1 REGISTRY_IP=<that-address> $0"
+    log "  REUSE_TARBALL=1 REGISTRY_IP=${LAN_IP:-<that-address>} $0"
     die "REGISTRY_IP=${REGISTRY_IP} is not a local address — push would dial out the default gateway into nothing."
 fi
 
@@ -143,7 +160,7 @@ log "Imported as: $stored"
 if ctrd images ls -q 2>/dev/null | grep -Fxq "$DEST"; then
     log "Tag $DEST already present — pushing it."
 else
-    log "Tagging and pushing to $DEST (plain HTTP, LAN only)…"
+    log "Tagging $stored as $DEST (plain HTTP, LAN only; push follows)…"
     ctrd images tag "$stored" "$DEST"
 fi
 

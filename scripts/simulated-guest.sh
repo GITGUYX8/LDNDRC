@@ -13,7 +13,7 @@
 #   scripts/simulated-guest.sh down     remove container + its k3s volume
 #
 # Env knobs:
-#   MASTER_IP   master LAN IP (default 192.168.1.42)
+#   MASTER_IP   master LAN IP (REQUIRED — no default; see the check below)
 #   GUEST_NAME  container + node name (default guest)
 #   GUEST_MEM   memory cap for the guest (default 16g; a cap, not a reservation)
 #
@@ -24,13 +24,26 @@
 # genuinely visible (privileged container, host PCI bus).
 set -euo pipefail
 
-MASTER_IP="${MASTER_IP:-192.168.1.42}"
+# REQUIRED — no default: Wi-Fi subnets change, and a stale default fails
+# confusingly (same rule as acceptance-second-laptop.sh).
+if [ -z "${MASTER_IP:-}" ]; then
+    echo "[simulated-guest] MASTER_IP is required." >&2
+    echo "Find the master's LAN IP on the master laptop with:" >&2
+    echo "  ip -4 addr show scope global | grep inet" >&2
+    echo "Then re-run with both machines on the same Wi-Fi:" >&2
+    echo "  MASTER_IP=<master-lan-ip> $0 up" >&2
+    exit 2
+fi
+
 GUEST="${GUEST_NAME:-guest}"
 GUEST_MEM="${GUEST_MEM:-16g}"
 VOL="ldndrc-guest-k3s"
 IMAGE="ldndrc/simulated-guest:dev"
 PANEL_URL="http://${MASTER_IP}:8082"
-KUBECTL=(env KUBECONFIG="$HOME/.kube/k3s-real.yaml" PATH="$HOME/.local/share/mise/installs/kubectl/1.37.0:$PATH" kubectl)
+# kubectl comes from mise; pin the install path version here so a mise
+# upgrade does not silently move the binary out from under PATH.
+KUBECTL_VERSION="${KUBECTL_VERSION:-1.37.0}"
+KUBECTL=(env KUBECONFIG="$HOME/.kube/k3s-real.yaml" PATH="$HOME/.local/share/mise/installs/kubectl/${KUBECTL_VERSION}:$PATH" kubectl)
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 

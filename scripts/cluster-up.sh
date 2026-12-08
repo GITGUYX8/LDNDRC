@@ -8,8 +8,12 @@
 # k3s restart (only when the node IP is stale).
 set -euo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
 NS=ldndrc
-NODE=hari
+# Node name follows this host unless overridden (the master is `hari`).
+NODE="${NODE:-$(hostname -s)}"
 DOMAINS=(control editor desktop gazebo)
 TLS_DIR="$HOME/.config/ldndrc/tls"
 
@@ -17,7 +21,7 @@ log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33mWARN: %s\033[0m\n' "$*"; }
 
 # ---------------------------------------------------------------- 0. detect IP
-IP=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+' || true)
+IP=$(detect_lan_ip || true)
 [ -n "$IP" ] || { echo "Could not detect LAN IP"; exit 1; }
 log "Detected LAN IP: $IP"
 
@@ -35,9 +39,8 @@ fi
 NODEIP=$(kubectl get node "$NODE" -o jsonpath='{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}' 2>/dev/null | head -1)
 if [ "$NODEIP" != "$IP" ]; then
   log "Node advertises '$NODEIP' but LAN is '$IP' -> restarting k3s (needs sudo)"
-  sudo systemctl restart k3s
   log "Waiting for node to become Ready..."
-  kubectl wait --for=condition=Ready "node/$NODE" --timeout=240s
+  restart_k3s_and_wait "$NODE"
 else
   log "Node IP already correct ($NODEIP)"
 fi

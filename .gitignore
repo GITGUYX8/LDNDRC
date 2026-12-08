@@ -50,3 +50,6 @@ Thumbs.db
 # Python (tools/captive-portal trap)
 __pycache__/
 *.pyc
+
+# Release binaries (built by .github/workflows/release-join.yml)
+/ldndrc-join-linux-amd64
