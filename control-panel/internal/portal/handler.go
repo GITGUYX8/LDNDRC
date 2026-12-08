@@ -6,12 +6,12 @@ package portal
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"time"
+
+	"github.com/ldndrc/control-panel/internal/httpx"
 )
 
 //go:embed assets/portal.html assets/joining-cluster.sh assets/joining-cluster.ps1
@@ -49,9 +49,6 @@ func NewHandler(store *Store) *Handler {
 		modTime: time.Now(),
 	}
 }
-
-// Store exposes the counter for tests and the admin wiring.
-func (h *Handler) Store() *Store { return h.store }
 
 // Page serves the captive-portal welcome page at GET /portal (and
 // /portal/). no-store so the counter page itself is never cached.
@@ -97,7 +94,7 @@ func (h *Handler) DownloadHandler(artifact string) http.HandlerFunc {
 			cw.err == nil &&
 			cw.n == int64(len(body))
 		if served {
-			hash := h.store.HashDevice(clientIP(r), r.Header.Get("User-Agent"))
+			hash := h.store.HashDevice(httpx.ClientIP(r), r.Header.Get("User-Agent"))
 			if _, err := h.store.RecordDownload(artifact, hash); err != nil {
 				log.Printf("portal: record download %s: %v", artifact, err)
 			}
@@ -108,14 +105,14 @@ func (h *Handler) DownloadHandler(artifact string) http.HandlerFunc {
 // PublicCount serves GET /api/downloads/count: aggregate served
 // downloads only, for the portal page's live counter.
 func (h *Handler) PublicCount(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, h.store.PublicCounts())
+	httpx.WriteJSON(w, http.StatusOK, h.store.PublicCounts())
 }
 
 // Stats serves GET /api/downloads/stats. The route is JWT-gated in
 // router.go (same bearer model as the nodes admin routes); the body
 // adds request counts and the unique-device estimate.
 func (h *Handler) Stats(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, h.store.Stats())
+	httpx.WriteJSON(w, http.StatusOK, h.store.Stats())
 }
 
 // countWriter records how many bytes actually left the server and the
@@ -133,22 +130,4 @@ func (cw *countWriter) Write(p []byte) (int, error) {
 		cw.err = err
 	}
 	return n, err
-}
-
-// clientIP is the plain remote address (no proxy headers — the only
-// expected hop is the AP/gateway on the same L2 as the master).
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		log.Printf("portal: write json: %v", err)
-	}
 }

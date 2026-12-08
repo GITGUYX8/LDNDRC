@@ -15,7 +15,7 @@ import (
 func TestSessionRoutesRequireOwnership(t *testing.T) {
 	authService := auth.NewService([]byte("test-secret"), time.Hour)
 	store := sessions.NewStore()
-	handler := NewRouter(authService, store)
+	handler := testRouter(authService, store)
 
 	aliceToken := issueTestToken(t, authService, "alice")
 	bobToken := issueTestToken(t, authService, "bob")
@@ -48,7 +48,7 @@ func TestSessionRoutesRequireOwnership(t *testing.T) {
 }
 
 func TestSessionRoutesRejectMissingToken(t *testing.T) {
-	handler := NewRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
+	handler := testRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
 	response := request(t, handler, http.MethodGet, "/api/sessions", "")
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusUnauthorized)
@@ -62,6 +62,16 @@ func issueTestToken(t *testing.T, service *auth.Service, username string) string
 		t.Fatal(err)
 	}
 	return token
+}
+
+// testRouter builds the API with just the session store wired (the common
+// case for session/SPA/CSRF tests).
+func testRouter(authService *auth.Service, store sessionStore) http.Handler {
+	return NewRouter(Deps{
+		Auth:          authService,
+		Authenticator: auth.AllowAll{},
+		Sessions:      store,
+	})
 }
 
 func request(t *testing.T, handler http.Handler, method, path, token string) *httptest.ResponseRecorder {

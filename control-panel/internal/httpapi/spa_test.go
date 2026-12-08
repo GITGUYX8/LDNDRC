@@ -12,7 +12,7 @@ import (
 )
 
 func TestSPAServesPlaceholderAndFallback(t *testing.T) {
-	h := NewRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
+	h := testRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
 
 	for _, path := range []string{"/", "/login", "/launch", "/app?view=code"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -28,7 +28,7 @@ func TestSPAServesPlaceholderAndFallback(t *testing.T) {
 }
 
 func TestSPADoesNotShadowAPI(t *testing.T) {
-	h := NewRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
+	h := testRouter(auth.NewService([]byte("test-secret"), time.Hour), sessions.NewStore())
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

@@ -31,17 +31,24 @@ func NewService(secret []byte, ttl time.Duration) *Service {
 	return &Service{secret: secret, ttl: ttl}
 }
 
-// Claims is the token payload: who the user is and when it expires.
+// Claims is the token payload: who the user is, what they may do, and when
+// the token expires.
 type Claims struct {
-	Username string `json:"username"`
+	Username string   `json:"username"`
+	Roles    []string `json:"roles,omitempty"`
 	jwt.RegisteredClaims
 }
+
+// OperatorRole is the role every issued token carries today. Enforcement is
+// a seam: the login surface is AllowAll, so everyone is an operator.
+const OperatorRole = "operator"
 
 // Issue creates a signed token for username valid for the service TTL.
 func (s *Service) Issue(username string) (string, error) {
 	now := time.Now()
 	claims := Claims{
 		Username: username,
+		Roles:    []string{OperatorRole},
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),

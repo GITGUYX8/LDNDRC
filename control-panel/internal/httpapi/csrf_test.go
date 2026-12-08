@@ -14,7 +14,7 @@ import (
 
 func testMux() (http.Handler, *auth.Service) {
 	svc := auth.NewService([]byte("test-secret"), time.Hour)
-	return NewRouter(svc, sessions.NewStore()), svc
+	return testRouter(svc, sessions.NewStore()), svc
 }
 
 func loginTokens(t *testing.T, h http.Handler) (jwt, csrf string) {

@@ -45,7 +45,7 @@ func guardCSRF(authSvc *auth.Service, next http.Handler) http.Handler {
 			return
 		}
 		if !authSvc.VerifyCSRF(cookie.Value, r.Header.Get(CSRFHeader)) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf token missing or invalid"})
+			writeErr(w, httpError(http.StatusForbidden, "csrf token missing or invalid", nil))
 			return
 		}
 		next.ServeHTTP(w, r)

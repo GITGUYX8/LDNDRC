@@ -62,7 +62,17 @@ func TestOverviewRoute(t *testing.T) {
 	}
 
 	svc := auth.NewService([]byte("test-secret"), time.Hour)
-	handler := NewRouterWithNodes(svc, store, nil, nil, nil, store, fakeLens{}, fakeIPs{})
+	handler := NewRouter(Deps{
+		Auth:          svc,
+		Authenticator: auth.AllowAll{},
+		Sessions:      store,
+		Overview: OverviewDeps{
+			History:  store,
+			Lens:     fakeLens{},
+			Registry: store,
+			IPs:      fakeIPs{},
+		},
+	})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)

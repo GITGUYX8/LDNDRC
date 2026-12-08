@@ -157,8 +157,20 @@ func main() {
 	} else {
 		log.Print("lanResolver: LAN address unknown — set K3S_JOIN_URL/IMAGE_REGISTRY_URL explicitly for onboarding")
 	}
-	apiHandler := httpapi.NewRouterWithNodes(authSvc, sessionStore, nodeStore, minter, portalH,
-		sessionStore, clusterLens, ipIndex)
+	apiHandler := httpapi.NewRouter(httpapi.Deps{
+		Auth:          authSvc,
+		Authenticator: auth.AllowAll{},
+		Sessions:      sessionStore,
+		Nodes:         nodeStore,
+		Minter:        minter,
+		Portal:        portalH,
+		Overview: httpapi.OverviewDeps{
+			History:  sessionStore,
+			Lens:     clusterLens,
+			Registry: sessionStore,
+			IPs:      ipIndex,
+		},
+	})
 	gatewayHandler := gateway.NewSessionHandler(authSvc, sessionStore, apiHandler)
 
 	server := &http.Server{

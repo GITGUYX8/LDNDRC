@@ -21,7 +21,12 @@ func portalRouter(t *testing.T) (http.Handler, *portal.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewRouterWithNodes(authService, sessions.NewStore(), nil, nil, portal.NewHandler(store))
+	handler := NewRouter(Deps{
+		Auth:          authService,
+		Authenticator: auth.AllowAll{},
+		Sessions:      sessions.NewStore(),
+		Portal:        portal.NewHandler(store),
+	})
 	return handler, store
 }
 

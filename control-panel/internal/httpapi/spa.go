@@ -19,7 +19,7 @@ func SPAHandler() http.Handler {
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "ui not built"})
+			writeErr(w, httpError(http.StatusNotFound, "ui not built", nil))
 		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +32,7 @@ func SPAHandler() http.Handler {
 			name = "index.html"
 			f, err = dist.Open(name)
 			if err != nil {
-				writeJSON(w, http.StatusNotFound, map[string]string{"error": "ui not built"})
+				writeErr(w, httpError(http.StatusNotFound, "ui not built", nil))
 				return
 			}
 		}
